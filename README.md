@@ -1,13 +1,21 @@
 # glop-models
 
-A skill for making and changing 3D game assets, built on [glop-core](core).
+A skill for making and changing 3D game assets.
 
-- `SKILL.md` is where an agent starts.
-- `area.json` lists the stages, checks, tools and who may approve.
-- `guides/` explains techniques, one per file.
-- `scripts/` holds the tools and checks agents run.
-- `viewer/` shows models in the dashboard.
-- `tests/` covers the scripts.
-- `core/` is glop-core, pinned to an exact commit. It changes only through pull requests.
+**Not ready to use yet.** The stages are in place. The instructions, tools and checks are still to come.
 
-Skeleton. The eight stages are in place. The checks, tools, guides and viewer still have to move over from the earlier project.
+## Install
+
+Clone it into your agent's skills folder. For Claude Code:
+
+~~~sh
+git clone https://github.com/porrijjj/glop-models.git ~/.claude/skills/glop-models
+~~~
+
+A ZIP download works too. Name the folder `glop-models`.
+
+## What's inside
+
+- `SKILL.md` is where the agent starts.
+- `area.json` lists the stages, checks and tools.
+- `core/` is the part of [glop-core](https://github.com/porrijjj/glop-core) the skill uses.
