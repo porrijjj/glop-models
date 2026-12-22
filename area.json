@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "id": "models",
+  "name": "Models",
+  "stages": [
+    {
+      "id": "reference",
+      "name": "Reference",
+      "goal": "Use Downloaded construction as the primary evidence. Preserve valid inputs. For observed form use real photos only. Research real analogues for anatomy, mechanisms and motion.",
+      "done": "Generate only for an entirely fictional focus or zero obtainable sources after a real search. A missing angle or imperfect photo never qualifies. No generation for photo-only work. Exclude model templates. Test simple geometric constraints with complementary photos. Otherwise verify three sectors including a reserved angle."
+    },
+    {
+      "id": "blockout",
+      "name": "Blockout",
+      "goal": "Match the silhouette and distribution of volume through the turn.",
+      "done": "Match the silhouette and distribution of volume through the turn for every subsection, part and assembly. Keep defining curves and peaks at any scale. Preserve neighbors, joins, contacts and clearance as constraints. Use one neutral clay with no color, textures, decoration or carved details."
+    },
+    {
+      "id": "refine",
+      "name": "Refinement",
+      "goal": "Shape smaller forms, plane breaks and surface relief on established volumes.",
+      "done": "Smaller forms and relief match the reference over the approved volumes. Preserve neighbors and keep geometry needed for profile, deformation or clearance. Decide what to bake later."
+    },
+    {
+      "id": "mesh",
+      "name": "Game mesh",
+      "goal": "Build the playable geometry.",
+      "done": "Bare LOD0 preserves the approved form and fits its geometry budget through required poses. Test deformation before unwrapping. Check required UV islands for distortion, overlap and padding."
+    },
+    {
+      "id": "surface",
+      "name": "Materials",
+      "goal": "Match surface detail and light response.",
+      "done": "UVs, maps and shading hold up under moving light and at target distance."
+    },
+    {
+      "id": "rig",
+      "name": "Rigging",
+      "goal": "Control movement and deformation.",
+      "done": "Bind, limits, attachments and deformation pass through extreme poses and transitions."
+    },
+    {
+      "id": "animation",
+      "name": "Animation",
+      "goal": "Make required actions read in play.",
+      "done": "Timing, contacts, silhouettes and transitions hold at speed from player cameras."
+    },
+    {
+      "id": "lod",
+      "name": "LODs",
+      "goal": "Manage cost across viewing distances.",
+      "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches."
+    }
+  ],
+  "checks": [],
+  "tools": [],
+  "approval": {
+    "by": [
+      "agent",
+      "person"
+    ],
+    "open_results": "block"
+  }
+}
