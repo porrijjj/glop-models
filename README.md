@@ -8,6 +8,6 @@ A skill for making and changing 3D game assets, built on [glop-core](core).
 - `scripts/` holds the tools and checks agents run.
 - `viewer/` shows models in the dashboard.
 - `tests/` covers the scripts.
-- `core/` is glop-core, pinned. Never edit it here.
+- `core/` is glop-core, pinned to an exact commit. It changes only through pull requests.
 
 Skeleton. The eight stages are in place. The checks, tools, guides and viewer still have to move over from the earlier project.
