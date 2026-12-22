@@ -2,20 +2,16 @@
 
 A skill for making and changing 3D game assets.
 
-**Not ready to use yet.** The stages are in place. The instructions, tools and checks are still to come.
+**Not ready to use yet.** The stages are in place. The instructions, tools and validation are still to come.
 
 ## Install
 
-Clone it into your agent's skills folder. For Claude Code:
+Download `glop-models.zip` from [Releases](https://github.com/porrijjj/glop-models/releases) and unpack it into your agent's skills folder. For Claude Code that is `~/.claude/skills`. There is no release yet.
 
-~~~sh
-git clone https://github.com/porrijjj/glop-models.git ~/.claude/skills/glop-models
-~~~
-
-A ZIP download works too. Name the folder `glop-models`.
+GitHub's own source code downloads leave out [glop-core](https://github.com/porrijjj/glop-core), which the skill needs. To work from the source instead, clone it with `--recurse-submodules`.
 
 ## What's inside
 
 - `SKILL.md` is where the agent starts.
-- `area.json` lists the stages, checks and tools.
-- `core/` is the part of [glop-core](https://github.com/porrijjj/glop-core) the skill uses.
+- `area.json` lists the stages and tools.
+- `core/` is glop-core, pinned to an exact version.
