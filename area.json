@@ -52,7 +52,7 @@
       "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches."
     }
   ],
-  "checks": [],
+  "validations": [],
   "tools": [],
   "approval": {
     "by": [
