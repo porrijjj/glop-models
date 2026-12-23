@@ -4,7 +4,7 @@ Read `area.json` for Reference validations. Any source works: photos, drawings, 
 
 ## Gather images
 
-1. **Cover every distinct part.** Collect sharp images at usable scale for each part that looks or moves differently, including a bare view without fur, hair or clothes.
+1. **Cover every distinct part and join.** Collect sharp images at usable scale for each part that looks or moves differently, showing every join, opening and attachment clearly, plus a bare view without fur, hair or clothes.
 2. **Label each image's use:**
    - **Vibe:** style and mood only. Never sets proportions.
    - **Generation:** inputs passed to an image generator.
@@ -24,12 +24,18 @@ Read `area.json` for Reference validations. Any source works: photos, drawings, 
 
 ## Review references
 
-A review must be independent: the reviewer neither gathered nor edited the images. Look at the pictures before reading `notes.md`, then confirm `references-agree` in `area.json`:
+A review must be independent: the reviewer neither gathered nor edited the images. Look at the pictures before reading `notes.md`, then confirm `references-agree` (described in `area.json`; record results in the asset's own file):
 
 - Do the pictures make sense for the subject and agree across views?
 - Is every distinct part shown clearly enough to model from?
+- Inspect every join, opening and attachment up close: can a maker tell what connects to what, and how?
 - Does every picture list its source and say whether it was generated, with conflicts and guesses written down?
+- If `notes.md` contradicts a picture, treat it as a fault, never as a guess; a guess covers only what no picture shows.
 - For generated or edited pictures, trace off-center or one-sided features across views, and compare real subjects against real photos.
+
+Require changes whenever a fault would make a maker model the wrong shape or invent one; minor slips nobody would copy into clay go in the review text. For every fault, record which picture, where in it, what is wrong, and what it would lead to in the clay.
+
+After a new revision, form your own view of the new pictures first, then read the earlier review and confirm every fault it named is gone.
 
 ## Match a model to a reference
 

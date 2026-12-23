@@ -6,19 +6,11 @@ from model import facing, unit
 
 
 class Clay:
-    """A closed surface while strokes change it. `shading` is for every corner of every face. `way` is where each point faces.
-
-    `round` is true where it is shaded smooth, not at a crisp edge.
-    """
+    """A closed surface while strokes change it. `shading` is for every corner of every face."""
 
     def __init__(self, points, faces, shading=None):
         self.points, self.faces = points, faces
         self.shading = normals_to_write(points, faces) if shading is None else shading
-        corners = self.shading.reshape(-1, 3)
-        rows = faces.ravel()
-        self.way = unit(np.stack([np.bincount(rows, along, len(points)) for along in corners.T], 1))
-        self.round = np.ones(len(points), bool)
-        self.round[rows[(corners * self.way[rows]).sum(1) < 0.99]] = False
 
     def split(self, side, edges, long, wanted):
         """Halve the longest edge of these triangles, and whatever that asks of their neighbors, so no gap opens and none get thin."""
@@ -31,7 +23,7 @@ class Clay:
             marked[more] = True
         new = np.full(len(edges), -1)
         new[marked] = len(self.points) + np.arange(marked.sum())
-        self.halve(edges[marked])
+        self.points = np.concatenate([self.points, self.points[edges[marked]].mean(1)])
 
         rows = marked[side].any(1)
         done, faces, shading, cuts, rank = [(self.faces[~rows], self.shading[~rows])], self.faces[rows], self.shading[rows], new[side[rows]], order[side[rows]]
@@ -49,16 +41,6 @@ class Clay:
             done.append((faces[ready], shading[ready]))
             faces, shading, cuts, rank = faces[~ready], shading[~ready], cuts[~ready], rank[~ready]
         self.faces, self.shading = map(np.concatenate, zip(*done))
-
-    def halve(self, ends):
-        """Add a point in the middle of each edge. On round clay that is the middle of a curve, not of the straight edge."""
-        points, way, smooth = self.points[ends], self.way[ends], self.round[ends].all(1)
-        along = points[:, 1:] - points[:, :1]
-        lean = (along * way).sum(2)[:, :, None] * way
-        rise = smooth[:, None] * (lean[:, 1] - lean[:, 0]) / 8
-        self.points = np.concatenate([self.points, points.mean(1) + rise])
-        self.way = np.concatenate([self.way, unit(way.sum(1))])
-        self.round = np.append(self.round, smooth)
 
     def swap(self, near):
         """Where two of these triangles lie flat together, swap the edge they share if that makes them less thin. Thin ones cannot follow a curve."""
@@ -152,10 +134,7 @@ class Clay:
         return far, near
 
     def under(self, seeds, close=None):
-        """The triangle nearest to each seed and the place on it, in no special order.
-
-        New points on round clay can lift it off the place where the stroke landed. `close` holds the triangles still worth a look.
-        """
+        """The triangle nearest to each seed and the place on it, in no special order. `close` holds the triangles still worth a look."""
         close = np.arange(len(self.faces)) if close is None else close
         corners, low, high = self.points[self.faces[close]], seeds.min(0), seeds.max(0)
         # Some clay is at least this near to every seed, so triangles farther away can be left out.
@@ -204,6 +183,16 @@ def onto(corners, points):
     far[~within, 3] = np.inf
     best = np.arange(len(far)), far.argmin(1)
     return spots[best], far[best]
+
+
+def turned(points, faces, shading, by):
+    """The shading after every point moved `by`: as the file has it, turned as far as the clay below it turned."""
+    # Faces the file shades as one at a point turn as one there, so a coarse round form stays smooth and a crease stays a crease.
+    one = np.unique(np.c_[faces.ravel(), shading.reshape(-1, 3).round(3) + 0.0], axis=0, return_inverse=True)[1].ravel()
+    before, after = (unit(np.stack([np.bincount(one, np.repeat(along, 3)) for along in facing(p, faces).T], 1))[one].reshape(-1, 3, 3) for p in (points, points + by))
+    middle, along = before + after, (before * after).sum(2, keepdims=True)
+    lean = (shading * middle).sum(2, keepdims=True) / np.maximum(1 + along, 1e-9)
+    return unit(shading - lean * middle + 2 * (shading * before).sum(2, keepdims=True) * after)
 
 
 def sides(faces, count):
