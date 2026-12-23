@@ -15,3 +15,7 @@ GitHub's own source code downloads leave out [glop-core](https://github.com/porr
 - `SKILL.md` is where the agent starts.
 - `area.json` lists the stages and tools.
 - `core/` is glop-core, pinned to an exact version.
+
+## License
+
+[MIT](LICENSE)
