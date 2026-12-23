@@ -30,11 +30,13 @@ def surface(part):
     crowded = order[(~uneven & (count > 2))[edge[order]]]
     pairs = np.concatenate([plain.reshape(-1, 2), around(crowded, points[edges[edge[crowded]]], edge[crowded], unit[crowded // 3], forward[crowded])])
 
-    # Two faces that meet are folded when they lie on each other, no farther apart than one step of the file's numbers. A thin sharp sheet is not folded.
+    # Two faces that meet are folded when they lie on each other. Rounding in the file moves them less than `exact` apart, and turns only slivers
+    # by more than half a degree. The angle matters because a sliver on a sharp edge is that close to the other side too, and is no fold.
     i, j = pairs.T // 3
     long = np.linalg.norm(np.subtract(*points[edges[edge[pairs[:, 0]]]].transpose(1, 0, 2)), axis=1)
     deep = np.minimum(size[i], size[j]) / long
-    folded = ((unit[i] * unit[j]).sum(1) < 0) & (deep > exact) & (np.linalg.norm(np.cross(unit[i], unit[j]), axis=1) * deep < exact / 8)
+    lean = np.linalg.norm(np.cross(unit[i], unit[j]), axis=1)
+    folded = ((unit[i] * unit[j]).sum(1) < 0) & (deep > exact) & (lean * deep < exact) & (lean < 0.01)
 
     # Faces that meet along an edge make one shape. A shape whose volume is negative is inside out, unless it hollows out another.
     beside = np.stack([loose[:-1], loose[1:]], 1)[edge[loose[:-1]] == edge[loose[1:]]]

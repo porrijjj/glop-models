@@ -167,32 +167,31 @@ def facing(points, faces):
 def ridges(normal, face, other, level, small):
     """Which of these pairs of faces meet in a ridge. `level` is 1 where they face the same way.
 
-    Flat panels meet in a ridge unless they are sides of one curve: then the turn between them carries on past the far side of both,
-    or at least of the narrower one. Panels less than about `small` across never do, so fine clay stays soft.
+    Two flat panels are sides of one curve when the turn between them carries on past either one: other neighbors, together at least
+    two thirds as large as that panel, turn the opposite way from it. All other flat panels meet in a ridge.
+    Panels less than about `small` across never do, so fine clay stays soft.
+    A hood of three equal panels looks the same as a coarse curve to this rule, so it is drawn smooth.
     """
-    flat, count, ridge = level > np.cos(np.radians(1)), len(normal), np.zeros(len(face), bool)
-    once = np.flatnonzero(flat & (face < other))
-    panel = joined(count, np.stack([face[once], other[once]], 1))
+    count = len(normal)
+    flat = np.flatnonzero((level > np.cos(np.radians(1))) & (face < other))
+    panel = joined(count, np.stack([face[flat], other[flat]], 1))
     area = np.bincount(panel, np.linalg.norm(normal, axis=1), count) / 2
-    broad = (area > small ** 2)[panel]
-    rows = np.flatnonzero(~flat)
-    rows = rows[broad[face[rows]] & broad[other[rows]]]
-    rows = rows[panel[face[rows]] != panel[other[rows]]]
+    one, two = panel[face], panel[other]
+    rows = np.flatnonzero((one != two) & (np.minimum(area[one], area[two]) > small ** 2))
     # Every two panels that meet, once from each side, and which way the second one turns from the first.
-    pairs, back = np.unique(panel[face[rows]] * count + panel[other[rows]], return_inverse=True)
+    pairs, back = np.unique(one[rows] * count + two[rows], return_inverse=True)
     a, b = np.divmod(pairs, count)
     mean = np.stack([np.bincount(panel, normal[:, k], count) for k in range(3)], 1)
     mean /= np.maximum(np.linalg.norm(mean, axis=1), 1e-300)[:, None]
     turn = mean[b] - mean[a]
     turn /= np.maximum(np.linalg.norm(turn, axis=1), 1e-300)[:, None]
-    # It carries on where another neighbor of the first turns nearly the opposite way. A far smaller one is only a rounded rim.
+    # Beside each pair, every pair with the same first panel. Straight on is -1. The sides of a six-sided pyramid come to -0.5.
     many = np.bincount(a, minlength=count)
     i, step = spread(many[a])
-    far = (np.cumsum(many) - many)[a[i]] + step
-    on = np.bincount(i, (np.einsum("ij,ij->i", turn[i], turn[far]) < -0.6) & (area[a[i]] < 4 * area[b[far]]), len(a)) > 0
-    reverse = np.searchsorted(pairs, b * count + a)
-    curve = on & (on[reverse] | (area[a] < 1.5 * area[b]))
-    ridge[rows] = ~(curve | curve[reverse])[back]
+    j = (np.cumsum(many) - many)[a[i]] + step
+    on = 1.5 * np.bincount(i, area[b[j]] * (np.einsum("ij,ij->i", turn[i], turn[j]) < -0.6), len(a)) > area[a]
+    ridge = np.zeros(len(face), bool)
+    ridge[rows] = ~(on | on[np.searchsorted(pairs, b * count + a)])[back]
     return ridge
 
 
@@ -217,10 +216,14 @@ def spread(counts):
 def read(paths, only=()):
     """Every part in the files, in order. `only` keeps the parts with those names."""
     parts = [p for path in paths for p in File(path).parts]
-    missing = set(only) - {p.name for p in parts}
-    if missing:
-        raise Unreadable(f"No part named {', '.join(sorted(missing))}. Parts: {', '.join(p.name for p in parts)}.")
+    known_parts(only, [p.name for p in parts])
     return [p for p in parts if not only or p.name in only]
+
+
+def known_parts(only, names):
+    missing = set(only).difference(names)
+    if missing:
+        raise Unreadable(f"No part named {', '.join(sorted(missing))}. Parts: {', '.join(names)}.")
 
 
 def bounds(parts):
