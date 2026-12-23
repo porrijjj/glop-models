@@ -113,7 +113,7 @@ def file_summary(args, parts):
         tiles.append((tile, camera.label))
     words = "\n".join(f if isinstance(f, str) else f[0] for f in facts)
     if spots:
-        facts.append("Red rings mark each fault. A dashed ring is behind the surface you see.")
+        facts.append("Red rings mark each fault. A dashed ring means it is partly or fully hidden.")
     return page("File summary", facts, [tiles]), words, not (spots or plain)
 
 

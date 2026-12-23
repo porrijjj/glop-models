@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from model import Unreadable, bounds
-from picture import INK, PAPER, QUIET, TROUBLE, Camera, angle, close, close_up, command, draw, font, in_rows, length, mark, on_paper, page, run, spread
+from picture import INK, PAPER, QUIET, TROUBLE, Camera, angle, close, close_up, command, draw, font, in_rows, length, mark, on_paper, page, ruler, run, spread, step
 
 FACING = {"y": (0, 90), "x": (90, 0), "z": (0, 0)}
 COLORS = ["#3b7dd8", "#e08a1e", "#2f9e6e", "#8a5fd0", "#c2528b", "#4aa3b5", "#9a7b2f", "#6d7681"]
@@ -145,7 +145,7 @@ def cross_sections(args, parts):
         names = [length(p, digits) for p in places]
         if len(set(names)) == len(set(places)):
             break
-    grid = min((s * 10.0 ** e for e in range(-6, 4) for s in (1, 2, 5)), key=lambda g: abs(np.log(g * 8 / reach)))
+    grid = step(reach)
     big, paint = SIZE * 2, colors(len(parts))
 
     def pixels(xy):
@@ -171,7 +171,7 @@ def cross_sections(args, parts):
         for color, lines in zip(paint, cuts):
             for (a, b) in lines:
                 pen.line([tuple(a), tuple(b)], color, 4)
-        tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
+        tile = ruler(tile.resize((SIZE, SIZE), Image.Resampling.BOX), Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach), lines=False)
         if len(loose):
             opened += 1
             rings = np.linspace(loose[:, 0], loose[:, 1], 20) / 2
@@ -181,7 +181,7 @@ def cross_sections(args, parts):
         tiles.append((tile, (f"{number}.  {name}, open", TROUBLE) if len(loose) else f"{number}.  {name}"))
 
     way = f"facing {angle(yaw, elevation)}" if args.facing else f"across {across}"
-    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(grid)}."
+    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(grid)}, numbers are meters."
     notes = [about + (" Dark shading marks overlapping parts." if overlap else "")]
     if opened:
         where = "Rings mark where the outline breaks." if ringed else "The outline breaks outside this close-up."

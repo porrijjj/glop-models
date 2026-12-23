@@ -28,6 +28,8 @@ class Part:
     faces: np.ndarray                              # (m, 3) rows of points
     materials: list = field(default_factory=list)  # as written in the file, None for the default
     painted: bool = False                          # has vertex colors
+    node: int = None                               # where the file keeps it
+    matrix: np.ndarray = None                      # (4, 4), from the file's own numbers to these points
 
     @cached_property
     def places(self):
@@ -120,11 +122,11 @@ class File:
             place = above @ placement(node)
             waiting += [(c, place) for c in node.get("children", [])]
             if "mesh" in node:
-                yield self._part(node, self.json["meshes"][node["mesh"]], place)
+                yield self._part(number, node, self.json["meshes"][node["mesh"]], place)
 
-    def _part(self, node, mesh, place):
+    def _part(self, number, node, mesh, place):
         name = " ".join((node.get("name") or mesh.get("name") or self.path.stem).encode("utf-8", "replace").decode().split())
-        part, points, faces = Part(name, None, None), [], []
+        part, points, faces = Part(name, None, None, node=number, matrix=place), [], []
         if not np.linalg.det(place[:3, :3]):
             raise Unreadable(f"{name} is scaled to zero and has no volume.")
         for surface in mesh["primitives"]:

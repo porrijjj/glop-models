@@ -24,6 +24,7 @@ AT_ONCE = 2_000_000  # pixels worked on together, to limit memory
 FONTS = ["segoeui.ttf", "YuGothM.ttc", "malgun.ttf", "msyh.ttc", "Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "seguiemj.ttf",
          "Arial Unicode.ttf", "NotoSansCJK-Regular.ttc", "DejaVuSans.ttf"]
 SIDES = {0: "Front", 45: "Front left", 90: "Left", 135: "Back left", 180: "Back", 225: "Back right", 270: "Right", 315: "Front right"}
+VIEWS = {"front": (0, 0), "back": (180, 0), "left": (90, 0), "right": (270, 0), "top": (0, 90), "bottom": (0, -90)}
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,12 @@ class Camera:
             near = 1 / (1 - q[:, 2] / away)
         k = size[1] / self.height
         return np.column_stack([size[0] / 2 + q[:, 0] * near * k, size[1] / 2 - q[:, 1] * near * k, near if self.fov else q[:, 2]])
+
+    def ruler(self):
+        """What a ruler along the picture's bottom reads, and one up its side: the model's own axis where it runs along one."""
+        for name, way in zip(("across", "up"), self.axes().T):
+            axis = np.abs(way).argmax()
+            yield ("xyz"[axis], np.eye(3)[axis]) if abs(way[axis]) > 1 - 1e-9 else (name, way)
 
     @property
     def label(self):
@@ -186,6 +193,32 @@ def mark(picture, spots, color=TROUBLE, dashed=False):
     pen = ImageDraw.Draw(picture)
     for a, b in list(pairwise(zip(*(np.interp(steps, along, x) for x in ring))))[::1 + dashed]:
         pen.line([*a, *b], color, 3)
+
+
+def step(tall):
+    """How far apart the lines of a ruler are in a picture this tall: 1, 2 or 5 of something."""
+    return min((s * 10.0 ** e for e in range(-6, 4) for s in (1, 2, 5)), key=lambda g: abs(np.log(g * 8 / tall)))
+
+
+def ruler(picture, camera, unit=1, lines=True):
+    """Write places along the bottom and up the left of a whole picture without perspective, with thin lines across it."""
+    size, gap = picture.size, step(camera.height / unit) * unit
+    over = Image.new("RGBA", size)
+    pen = ImageDraw.Draw(over)
+    for side, ((name, way), sign) in enumerate(zip(camera.ruler(), (1, -1))):
+        middle, turn = way @ np.asarray(camera.center), sign * np.sign(way @ camera.axes()[:, side])
+        half, free = size[side] / size[1] * camera.height / 2, 0
+        for i in range(int(np.ceil((middle - half) / gap)), int(np.floor((middle + half) / gap)) + 1)[::int(turn)]:
+            at = size[side] / 2 + turn * (i * gap - middle) * size[1] / camera.height
+            if lines:
+                pen.line([(at, 0), (at, size[1])] if side == 0 else [(0, at), (size[0], at)], (31, 36, 40, 45))
+            text = f"{name} {i * gap / unit:.6g}".strip()
+            wide = font(11).getlength(text) if side == 0 else 11
+            if max(free, 14) < at < size[side] - 22 and (side or at - wide / 2 > free):
+                name, free = "", at + wide / 2 + 4  # the first number says which way the ruler runs
+                pen.text((max(at, 4 + wide / 2), size[1] - 3) if side == 0 else (3, at), text, INK, font(11), "ms" if side == 0 else "lm", stroke_width=2, stroke_fill=PAPER)
+    picture.paste(over, mask=over)
+    return picture
 
 
 @lru_cache(None)

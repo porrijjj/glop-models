@@ -125,6 +125,15 @@
       "run": "python tools/build_clay.py SOURCE.json --out MODEL.glb"
     },
     {
+      "id": "clay-brush",
+      "name": "Clay brush",
+      "use": "Pushes, pulls, swells, sinks or smooths one local spot on a plain clay model with a soft edge while leaving the rest untouched. Use it to fix a small local fault like a dent or flat cheek without reshaping the whole model.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/brush_clay.py MODEL.glb STROKES.json --out NEW.glb --show strokes.png"
+    },
+    {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
       "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath and flipped faces in red. Use it to inspect overall volume, symmetry, detail spots and face direction.",
