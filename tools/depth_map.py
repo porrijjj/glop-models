@@ -176,7 +176,9 @@ def match(looks):
         for _ in range(30):  # the line through zero with the least total difference
             weight = 1 / np.maximum(np.abs(model - stretch * guess), 1e-3)
             stretch = max((weight * guess * model).sum() / (weight * guess ** 2).sum(), 0)
-    return stretch, not guess.any() or guess @ model > 0.4 * np.sqrt((guess @ guess) * (model @ model))
+    # Square roots, as one deep dent would otherwise outweigh everything around it in a close-up.
+    alike = np.sign(guess * model) @ np.sqrt(np.abs(guess * model))
+    return stretch, not guess.any() or alike > 0.45 * np.sqrt(np.abs(guess).sum() * np.abs(model).sum())
 
 
 def heat(both, stretch, least, clay):
@@ -196,6 +198,10 @@ def heat(both, stretch, least, clay):
 
 
 def depth_map(args, parts):
+    if args.far_is_bright and not args.depth:
+        raise Unreadable("--far-is-bright only works with --depth.")
+    if args.download and not args.estimate:
+        raise Unreadable("--download only works with --estimate.")
     if args.depth and args.depth.exists() and args.out.exists() and args.depth.samefile(args.out):
         raise Unreadable(f"--out would overwrite {args.depth.name}. Choose a different output path.")
     reference = load(args.reference)

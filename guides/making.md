@@ -6,7 +6,7 @@ Read `area.json` for Blockout validations. Any 3D modeling tool works if its exp
 
 ## Before shaping
 
-1. **Plan parts in `asset.json`.** List each part that moves or is made separately. With multiple parts, add a parent part for the whole assembly (such as "Whole") with the others under it (`parent`). Each part exports its own file; the whole step lists all those files and waits (`after`) until the parts are approved so they are reviewed together. If the references belong to the whole, each part's Blockout waits for them too (`after`: `whole.reference`). A one-part asset needs no whole part.
+1. **Plan parts in `asset.json`.** List each part that moves or is made separately. With multiple parts, add a parent part for the whole assembly (such as "Whole") with the others under it (`parent`). Each part exports its own file (`--only` in `build_clay.py`); the whole step lists all those files and waits (`after`) until the parts are approved so they are reviewed together. If the references belong to the whole, each part's Blockout waits for them too (`after`: `whole.reference`). A one-part asset needs no whole part.
 2. **Start in a relaxed, even pose** ready for rigging.
 3. **Shape bare volume first**, before clothes, hair or fur. Make rigid accessories like a sword separate parts.
 

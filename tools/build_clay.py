@@ -1,6 +1,7 @@
 """Make plain clay from a short list of shapes.
 
 python build_clay.py SOURCE.json --out MODEL.glb
+python build_clay.py SOURCE.json --only Seat --out SEAT.glb
 
 This is one way to make a Blockout, never the only one. Inspect the model with the other tools, change
 a few numbers and run it again. The same source always gives the same file.
@@ -19,8 +20,8 @@ Numbers are meters. Y is up, the front faces +Z and the model's own left is +X. 
 the way across, never from the middle. To write pixels measured on a reference, add "unit": the meters one
 pixel stands for. It applies to every length in the file, including "grain".
 
-Each part has a name and a list of shapes. Parts stay separate and never blend. Each shape has a name and
-one of these:
+Each part has a name and a list of shapes. Parts stay separate and never blend. Use --only to save a part in
+its own file. Each shape has a name and one of these:
 
   limb      Rows of [x, y, z, size] or [x, y, z, wide, tall, deep]. Every row is a ball at that place, and
             the clay stretches smoothly from one to the next. wide, tall and deep always run along x, y
@@ -47,16 +48,18 @@ Any shape can also have:
 Limbs and balls are soft, and so is a box with "blend" above 0. Soft shapes melt into the soft shapes above
 them. Everything else is hard, with exact flat faces and crisp joins. Soft shapes have two more numbers:
 
-  blend     How wide the melted join is. Leave out for a crease. It also softens soft cuts, and cannot reach
-            across a hard shape, so list soft shapes first. A gap narrower than half of it closes, and a wall
-            that thin melts away. To keep a tail off a leg, make only the end that joins with a wide blend,
-            and the rest as another limb with a small one.
+  blend     How wide the melted join is. Leave it out for a crease; below about 3 grains the join looks
+            ragged. It also softens soft cuts, and cannot reach across a hard shape, so list soft
+            shapes first. A gap narrower than half of it closes, and a wall that thin melts away. To keep a
+            tail off a leg, make only the end that joins with a wide blend, and the rest as another limb with
+            a small one.
   square    0 (default) is fully round and 1 is nearly a box. For limbs and balls.
 
 "grain" is how fine soft clay is. Start near 1/150 of the model's longest side. Half the grain makes four
 times as many triangles. Soft shapes must be 3 grains thick or more, and so must walls left by a cut using
-or sitting above "blend". For a thinner wall, cut without "blend" below every shape that uses it. Give one
-number for all parts, or one per soft part like {"Body": 0.01, "Ears": 0.004}. Parts with only hard shapes need none.
+or sitting above "blend". For a thinner wall, cut without "blend" below every shape that uses it. Leave gaps of
+3 grains or more between soft shapes too, as narrower ones can close. Give one number for all parts, or one per
+soft part like {"Body": 0.01, "Ears": 0.004}. Parts with only hard shapes need none.
 """
 import argparse
 import json
@@ -67,9 +70,9 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-from manifold3d import CrossSection, FillRule, JoinType, Manifold, Mesh
+from manifold3d import CrossSection, FillRule, JoinType, Manifold, Mesh, Mesh64
 
-from model import Part, Unreadable
+from model import Part, Unreadable, known_parts
 from picture import length
 from surface import surface
 
@@ -230,17 +233,19 @@ def oval(point, half, power):
 def stretch(row, step, power):
     """The clay from one row to the next, a step away: every ball on the way, as one shape. Rows here hold half sizes."""
     first, half, along, change = *np.split(row, 2), *np.split(step, 2)
-    # With every axis divided by its size the balls are round. Then the ball that reaches a point best has an exact place.
-    mean = half + change / 2
-    start, grow, way = (half / mean).mean(), (change / mean).mean(), along / mean
-    squared = way @ way
 
     def far(*point):
-        v = [(x - f) / m for x, f, m in zip(point, first, mean)]
-        ahead, away = sum(x * w for x, w in zip(v, way)), sum(x * x for x in v)
-        under = start * squared + grow * ahead
-        nearer = (away - 2 * ahead + squared) * start ** 2 < away * (start + grow) ** 2
-        t = np.where(under > 0, np.clip((grow * away + start * ahead) / np.where(under > 0, under, 1), 0, 1), nearer).astype("f4")
+        # Find the ball that reaches each point best. From the middle, two of Newton's steps are enough for rows this close together.
+        t = np.float32(0.5)
+        for _ in range(2):
+            down = curved = 0
+            for x, f, h, a, c in zip(point, first, half, along, change):
+                size = h + t * c
+                ratio = (x - f - t * a) / size
+                slope = (a + ratio * c) / size
+                weight = slope if power == 2 else slope * np.abs(ratio) ** (power - 2)
+                down, curved = down + weight * ratio, curved + weight * slope
+            t = np.clip(t + down / np.maximum((power - 1) * curved, 1e-12), 0, 1)
         return oval([x - f - t * a for x, f, a in zip(point, first, along)], [h + t * c for h, c in zip(half, change)], power)
     return far
 
@@ -297,6 +302,8 @@ def melt(shapes, grain, within, thin):
             d[at] = np.minimum(d[at], np.where(away > 0, np.maximum(near, away), near))
         if s["mirror"]:
             d = np.minimum(d, d[::-1])
+        for cut, spots in thin.items():  # a wall that this shape covers or cuts away
+            thin[cut] = spots[d[tuple((spots - first).T)] > 0]
         # Taking clay away is adding to the space around it.
         side, near = -1 if s["cut"] else 1, d < FAR
         a, b = side * level[near], d[near]
@@ -313,15 +320,16 @@ def melt(shapes, grain, within, thin):
 
 
 def walls(inside, beyond, blend, grain):
-    """The points in every wall a cut leaves too thin for the grain, given how far each point is inside the clay and beyond the cut.
+    """The points in the middle of every wall a cut leaves too thin for the grain, given how far each point is inside the clay and beyond the cut.
 
     Clay that thins out quickly toward an edge is not a wall.
     """
     thick, broken = inside + beyond, WALL * grain
     # Up to half the blend melts away. Twice the blend times the rest is the square of what is left.
     least, most = blend / 2, broken if broken > blend else (blend + broken ** 2 / blend) / 2
-    at = np.argwhere((thick > least) & (thick < most) & (np.abs(inside - beyond) < grain))
-    slope = [(thick[tuple((at + step).T)] - thick[tuple((at - step).T)]) / 2 for step in np.eye(3, dtype=int)]
+    at = np.argwhere((thick > least) & (thick < most) & (np.abs(inside - beyond) < 1.1 * grain))  # a wall right between two points is one from both
+    here, steps = thick[tuple(at.T)], np.eye(3, dtype=int)
+    slope = [np.minimum(*(np.abs(thick[tuple((at + side * step).T)] - here) for side in (1, -1))) for step in steps]
     return at[np.linalg.norm(slope, axis=0) < (most - least) / EDGE]
 
 
@@ -441,22 +449,38 @@ def clean(clay, close=0):
     return clay.warp_batch(lambda p: p.round(7)).as_original().simplify(close)
 
 
+def specks(places, size):
+    """A tiny cube at each place. Cutting shapes from them tells which places are left."""
+    cube = Manifold.cube((size,) * 3, True).to_mesh64()
+    points, faces = cube.vert_properties + places[:, None], cube.tri_verts + len(cube.vert_properties) * np.arange(len(places))[:, None, None]
+    return Manifold(Mesh64(points.reshape(-1, 3), faces.reshape(-1, 3).astype("u8")))
+
+
 def build(shapes, grain):
     """The points and faces of one part."""
     if shapes[0]["cut"]:
         raise Unreadable(f"{shapes[0]['where']} is a cut with nothing above it to cut. Move it below the clay it cuts.")
     clay, thin = Manifold(), {}
     for group in groups(shapes):
-        if not group[0]["cut"]:
-            clay += body(group, grain, (-FAR, -FAR, -FAR, FAR, FAR, FAR), thin)
-            continue
-        made = body([{**group[0], "cut": False}], grain, clay.bounding_box(), thin)
-        shared = clay ^ made
-        if not shared.volume() > 1e-7 * shared.surface_area():  # thinner than what is rounded away
-            raise Unreadable(MISSES.format(group[0]["where"]))
-        clay -= made
-        if clay.is_empty():
-            raise Unreadable(f"{group[0]['where']} cuts away everything above it. Make it smaller or move it.")
+        spots = {}
+        if group[0]["cut"]:
+            made = body([{**group[0], "cut": False}], grain, clay.bounding_box(), spots)
+            shared = clay ^ made
+            if not shared.volume() > 1e-7 * shared.surface_area():  # thinner than what is rounded away
+                raise Unreadable(MISSES.format(group[0]["where"]))
+            clay -= made
+            if clay.is_empty():
+                raise Unreadable(f"{group[0]['where']} cuts away everything above it. Make it smaller or move it.")
+        else:
+            made = body(group, grain, (-FAR, -FAR, -FAR, FAR, FAR, FAR), spots)
+            clay += made
+        # A wall counts until a later shape covers it or cuts it away.
+        thin = {wall: left - made for wall, left in thin.items()} | {wall: specks(at * grain, grain / 100) for wall, at in spots.items()}
+    for (where, blend), left in thin.items():
+        if not left.is_empty():
+            fix = 'remove "blend" and place' if blend else "move"
+            raise Unreadable(f"{where} leaves a wall too thin for the grain and would break up. "
+                             f"Make the cut smaller, lower the grain, or {fix} it below every shape with \"blend\".")
     # Joins and cuts leave slivers, and saving in the file's 32-bit numbers would fold them, so points a few steps apart become one.
     # Very rarely that folds a face too. Then try a longer distance, and then none.
     step = float(np.spacing(np.float32(np.abs(clay.bounding_box()).max())))
@@ -467,12 +491,6 @@ def build(shapes, grain):
             raise Unreadable(f"{part.name} is too thin to save. Make it thicker.")
         if any(map(len, surface(part)[0].values())):
             continue
-        for (where, blend), spots in thin.items():
-            # A later shape may have covered the wall or cut it away, and a few points can be the corner of an edge.
-            if len(spots) > EDGE and len({*map(tuple, spots.tolist())}.intersection(map(tuple, np.rint(part.points / grain).astype(int).tolist()))) > EDGE:
-                fix = 'remove "blend" and place' if blend else "move"
-                raise Unreadable(f"{where} leaves a wall too thin for the grain and would break up. "
-                                 f"Make the cut smaller, lower the grain, or {fix} it below every shape with \"blend\".")
         return part.points, part.faces
     raise Unreadable(f"{part.name} came out with a broken surface, so nothing was saved. "
                      "Where two shapes only just touch, make them clearly overlap or leave a small gap.")
@@ -500,12 +518,14 @@ def pack(parts):
     return struct.pack("<4sIII4s", b"glTF", 2, 28 + len(text) + len(data), len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data
 
 
-def build_clay(source, out):
-    """Build the source, save it, and say what was made."""
+def build_clay(source, out, only=()):
+    """Build the source, save it, and say what was made. `only` keeps the parts with those names."""
     start = time.perf_counter()
     if out.suffix.lower() != ".glb":
         raise Unreadable("Name the model something.glb.")
-    parts = {name: build(shapes, grain) for name, (grain, shapes) in load(source).items()}
+    parts = load(source)
+    known_parts(only, parts)
+    parts = {name: build(shapes, grain) for name, (grain, shapes) in parts.items() if not only or name in only}
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(pack(parts))
@@ -523,8 +543,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", type=Path, metavar="SOURCE.json")
     ap.add_argument("--out", type=Path, required=True, metavar="MODEL.glb")
+    ap.add_argument("--only", nargs="+", default=[], metavar="PART", help="leave out every other part")
     args = ap.parse_args()
     try:
-        print(build_clay(args.source, args.out))
+        print(build_clay(args.source, args.out, args.only))
     except Unreadable as e:
         raise SystemExit(str(e)) from None
