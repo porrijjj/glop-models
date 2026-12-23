@@ -178,7 +178,7 @@ def solid(picture):
 
 def mark(picture, spots, color=TROUBLE, dashed=False):
     """Draw one ring around all these spots, just large enough to hold them."""
-    turn = np.linspace(0, 2 * np.pi, 49)
+    turn = np.linspace(0, 2 * np.pi, 49) % (2 * np.pi)  # ends exactly where it starts
     way = np.stack([np.cos(turn), np.sin(turn)])
     ring = spots[(spots[:, :2] @ way).argmax(0), :2].T + 7 * way
     along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ring), axis=0))]

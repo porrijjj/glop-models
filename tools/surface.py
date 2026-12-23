@@ -9,7 +9,7 @@ SKEW = np.linalg.qr([[0.71, 0.33, 0.19], [-0.24, 0.83, 0.41], [0.13, -0.47, 0.92
 
 
 def surface(part):
-    """Trouble spots on one part as {what: points in space, or both ends of each edge}, and how many shapes it has."""
+    """Trouble spots on one part as {what: points in space, or both ends of each edge or line}, and how many shapes it has."""
     points, faces = part.welded
     unit = facing(points, faces)
     size = np.linalg.norm(unit, axis=1)
@@ -50,14 +50,13 @@ def surface(part):
     negative = volume[shape] < 0
     i, j, places = crossings(points[faces], unit, (np.where(negative, 0, shape), np.where(negative, len(faces), shape)), exact)
     own = shape[i] == shape[j]
-    crossed = np.unique(i[own], return_index=True)[1]
-    past = places + 10 * exact * unit[j]
+    past = places.mean(1) + 10 * exact * unit[j]
     inside_out = [s for s in np.flatnonzero(volume < 0) if not hollows(s, points[faces], shape, past[(shape[i] == s) & ~own])]
 
     ends = points[edges]
     return {"open edge": ends[count == 1], "edge shared by 3+ faces": ends[uneven & (count > 2)],
             "flipped-face edge": ends[uneven & (count == 2)], "folded edge": ends[edge[pairs[folded, 0]]],
-            "crossing face": places[own][crossed],
+            "pair of crossing faces": places[own & (i < j)],
             "inside-out shape": np.array([points[faces[shape == s]].mean((0, 1)) for s in inside_out]).reshape(-1, 3)}, len(np.unique(shape))
 
 
@@ -105,7 +104,7 @@ def hollows(number, corners, shape, past):
 
 
 def crossings(corners, unit, reach, exact):
-    """Every two faces that pass through each other, both ways around, and the middle of the line they share.
+    """Every two faces that pass through each other, both ways around, and the ends of the line they share.
 
     `reach` is the first and last shape each face is compared with.
     """
@@ -137,7 +136,7 @@ def crossings(corners, unit, reach, exact):
     a = ends(i, j)
     first, second = (np.sort(((e - a[:, :1]) * line[:, None]).sum(2)) for e in (a, ends(j, i)))
     low, high = np.maximum(first[:, 0], second[:, 0]), np.minimum(first[:, 1], second[:, 1])
-    places = a[:, 0] + line * ((low + high) / 2)[:, None]
+    places = a[:, :1] + line[:, None] * np.stack([low, high], 1)[..., None]
     keep = high - low > 4 * exact
     return np.r_[i[keep], j[keep]], np.r_[j[keep], i[keep]], np.r_[places[keep], places[keep]]
 
