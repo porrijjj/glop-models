@@ -130,7 +130,7 @@ def draw(parts, camera, size, crop=None):
             np.maximum.at(nearest, pixel, depth)
             seen = depth == nearest[pixel]
             f, pixel, weight = f[seen], pixel[seen], weight[seen]
-            n = np.einsum("ij,ijk->ik", weight, part.normals[f]) @ axes
+            n = np.einsum("ij,ijk->ik", weight, part.shading[f]) @ axes
             n /= np.maximum(np.linalg.norm(n, axis=1), 1e-30)[:, None]
             color[pixel, :3] = np.where(behind[f][:, None], (217, 45, 32), shade(n))
             color[pixel, 3] = 255
@@ -308,7 +308,8 @@ def command(doc):
 
 
 def close_up(ap):
-    """The option to show a small area of the model."""
+    """The options to show a small area of the model and to read places off the picture."""
+    ap.add_argument("--ruler", action="store_true", help="draw a meter ruler on every view so you can read where to place brush strokes")
     ap.add_argument("--around", type=float, nargs=4, metavar=("X", "Y", "Z", "HEIGHT"),
                     help="show only the area around this point, this many meters tall")
 

@@ -172,7 +172,7 @@
     {
       "id": "file-summary",
       "name": "File summary",
-      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, plain clay and triangle count.",
+      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces, shading normals and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, clean shading, plain clay and triangle count.",
       "stages": [
         "blockout"
       ],

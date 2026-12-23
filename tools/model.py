@@ -12,7 +12,6 @@ import numpy as np
 
 KINDS = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-CREASE = 25  # degrees. A round form with 16 sides turns 22.5 at each and still looks smooth
 CAN_IGNORE = {"KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform"}
 
 
@@ -30,6 +29,7 @@ class Part:
     painted: bool = False                          # has vertex colors
     node: int = None                               # where the file keeps it
     matrix: np.ndarray = None                      # (4, 4), from the file's own numbers to these points
+    normals: np.ndarray = None                     # (m, 3, 3), how the file shades every corner of every face. NaN where it does not say, 0 where that is no direction
 
     @cached_property
     def places(self):
@@ -42,30 +42,21 @@ class Part:
         return points[new], same[self.faces]
 
     @cached_property
-    def welded(self):
-        """The same, without faces squeezed to a line, as at the tip of a ball."""
-        points, faces = self.places
-        return points, faces[(faces != np.roll(faces, 1, 1)).all(1)]
+    def whole(self):
+        """Which faces are not squeezed to a line, as at the tip of a ball."""
+        faces = self.places[1]
+        return (faces != np.roll(faces, 1, 1)).all(1)
 
     @cached_property
-    def normals(self):
-        """Which way the surface faces at every corner of every face, (m, 3, 3). The file's own normals may be left from an older shape, so they are never read."""
-        points, faces = self.places
-        normal = facing(points, faces)
-        unit = normal / np.maximum(np.linalg.norm(normal, axis=1), 1e-300)[:, None]
-        # Each corner takes the mean of the faces at its place that turn less than CREASE from its own and do not meet it in a ridge.
-        # Larger ones count more, so flat areas stay flat.
-        place, count = faces.ravel(), np.bincount(faces.ravel())
-        around = np.argsort(place, kind="stable") // 3
-        row, step = spread(count[place])
-        face, other = row // 3, around[(np.cumsum(count) - count)[place[row]] + step]
-        level = np.einsum("ij,ij->i", unit.take(face, 0), unit.take(other, 0))
-        alike = level > np.cos(np.radians(CREASE))
-        row, face, other, level = row[alike], face[alike], other[alike], level[alike]
-        smooth = ~ridges(normal, face, other, level, 0.01 * np.linalg.norm(np.ptp(points, 0)))
-        row, other = row[smooth], other[smooth]
-        mean = np.stack([np.bincount(row, normal[other, k], len(place)) for k in range(3)], 1)
-        return (mean / np.maximum(np.linalg.norm(mean, axis=1), 1e-300)[:, None]).reshape(-1, 3, 3)
+    def welded(self):
+        """The same as `places`, with only whole faces."""
+        return self.places[0], self.places[1][self.whole]
+
+    @cached_property
+    def shading(self):
+        """The same, but flat where the file says nothing usable, as glTF asks."""
+        flat = np.repeat(unit(facing(self.points, self.faces))[:, None], 3, 1)
+        return flat if self.normals is None else np.where(np.abs(self.normals).max(2, keepdims=True) > 0, self.normals, flat)
 
 
 class File:
@@ -126,7 +117,7 @@ class File:
 
     def _part(self, number, node, mesh, place):
         name = " ".join((node.get("name") or mesh.get("name") or self.path.stem).encode("utf-8", "replace").decode().split())
-        part, points, faces = Part(name, None, None, node=number, matrix=place), [], []
+        part, points, faces, normals = Part(name, None, None, node=number, matrix=place), [], [], []
         if not np.linalg.det(place[:3, :3]):
             raise Unreadable(f"{name} is scaled to zero and has no volume.")
         for surface in mesh["primitives"]:
@@ -140,11 +131,18 @@ class File:
             p = p @ place[:3, :3].T + place[:3, 3]
             if np.linalg.det(place[:3, :3]) < 0:  # glTF turns the faces of a mirrored part around
                 f = f[:, ::-1]
+            n = np.full_like(p, np.nan)
+            if "NORMAL" in has:  # turned so they still stand off the surface, however the part is scaled
+                n[:] = self._values(has["NORMAL"])
+                n[~np.isfinite(n).all(1)] = 0
+                n = unit(n @ np.linalg.inv(place[:3, :3]))
+            normals.append(n[f])
             faces.append(f + sum(map(len, points)))
             points.append(p)
             part.materials.append(self.json["materials"][surface["material"]] if "material" in surface else None)
             part.painted |= any(a.startswith("COLOR_") for a in has)
-        part.points, part.faces = np.concatenate(points), np.concatenate(faces)
+        part.points, part.faces, normals = map(np.concatenate, (points, faces, normals))
+        part.normals = None if np.isnan(normals).all() else normals
         return part
 
 
@@ -166,35 +164,8 @@ def facing(points, faces):
     return np.cross(b - a, c - a)
 
 
-def ridges(normal, face, other, level, small):
-    """Which of these pairs of faces meet in a ridge. `level` is 1 where they face the same way.
-
-    Two flat panels are sides of one curve when the turn between them carries on past either one: other neighbors, together at least
-    two thirds as large as that panel, turn the opposite way from it. All other flat panels meet in a ridge.
-    Panels less than about `small` across never do, so fine clay stays soft.
-    A hood of three equal panels looks the same as a coarse curve to this rule, so it is drawn smooth.
-    """
-    count = len(normal)
-    flat = np.flatnonzero((level > np.cos(np.radians(1))) & (face < other))
-    panel = joined(count, np.stack([face[flat], other[flat]], 1))
-    area = np.bincount(panel, np.linalg.norm(normal, axis=1), count) / 2
-    one, two = panel[face], panel[other]
-    rows = np.flatnonzero((one != two) & (np.minimum(area[one], area[two]) > small ** 2))
-    # Every two panels that meet, once from each side, and which way the second one turns from the first.
-    pairs, back = np.unique(one[rows] * count + two[rows], return_inverse=True)
-    a, b = np.divmod(pairs, count)
-    mean = np.stack([np.bincount(panel, normal[:, k], count) for k in range(3)], 1)
-    mean /= np.maximum(np.linalg.norm(mean, axis=1), 1e-300)[:, None]
-    turn = mean[b] - mean[a]
-    turn /= np.maximum(np.linalg.norm(turn, axis=1), 1e-300)[:, None]
-    # Beside each pair, every pair with the same first panel. Straight on is -1. The sides of a six-sided pyramid come to -0.5.
-    many = np.bincount(a, minlength=count)
-    i, step = spread(many[a])
-    j = (np.cumsum(many) - many)[a[i]] + step
-    on = 1.5 * np.bincount(i, area[b[j]] * (np.einsum("ij,ij->i", turn[i], turn[j]) < -0.6), len(a)) > area[a]
-    ridge = np.zeros(len(face), bool)
-    ridge[rows] = ~(on | on[np.searchsorted(pairs, b * count + a)])[back]
-    return ridge
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-300)
 
 
 def joined(count, pairs):

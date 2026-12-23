@@ -36,6 +36,5 @@ if __name__ == "__main__":
     ap = command(__doc__)
     ap.add_argument("--angle", type=float, nargs=2, action="append", default=[], metavar=("YAW", "ELEVATION"),
                     help="add this view at the top. Can be given several times")
-    ap.add_argument("--ruler", action="store_true", help="draw a meter ruler on every view so you can read where to place brush strokes")
     close_up(ap)
     run(turnaround_sheet, ap)

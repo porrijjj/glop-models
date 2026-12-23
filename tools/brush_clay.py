@@ -52,11 +52,12 @@ from pathlib import Path
 import numpy as np
 
 from build_clay import curve, glb, known, numbers, opened, primitive, save
+from creases import normals_to_write
 from file_summary import textured
-from model import File, Part, Unreadable, known_parts
+from model import File, Part, Unreadable, known_parts, unit
 from picture import VIEWS, Camera, angle, draw, mark, on_paper, page, ruler
 from reference_overlay import SPOT
-from soft_clay import Clay, gap, onto, sides, unit
+from soft_clay import Clay, gap, onto, sides
 from surface import surface
 
 DOES = "move", "swell", "smooth", "keep"
@@ -192,7 +193,7 @@ def apply(clay, s, kept, say):
 
     The points come once for the stroke and once for its mirrored copy. `kept` holds what must not move: places and how far around them.
     """
-    first, clay, half, fine = clay, Clay(clay.points, clay.faces), s["wide"] / 2, s["wide"] / FINE
+    first, clay, half, fine = clay, Clay(clay.points, clay.faces, clay.shading), s["wide"] / 2, s["wide"] / FINE
     path, back = land(clay, s, False, say)
     seeds = [seeded(path, back, s["through"], s["wide"])]
     if s["mirror"] and np.abs(path[:, 0]).max() > fine:
@@ -220,6 +221,7 @@ def apply(clay, s, kept, say):
             if not most > 1e-6 * np.abs(clay.points).max():
                 raise Unreadable(f'{s["where"]} moves nothing. Give it a larger amount, or place it where "keep" leaves it room.')
             clay.points = clay.points + by
+            clay.shading = np.where(by[clay.faces].any(2, keepdims=True), normals_to_write(clay.points, clay.faces), clay.shading)
             return clay, path, spots, most
         clay.split(side, edges, long, wanted)
         if len(clay.faces) > MOST:
@@ -279,7 +281,7 @@ def wrong(part, clay):
 
 def brush(part, strokes, say):
     """The clay before the first stroke and after each one, and where each landed."""
-    states, landed, kept = [Clay(*part.welded)], [], []
+    states, landed, kept = [Clay(*part.welded, None if part.normals is None else part.shading[part.whole])], [], []
     if (place := wrong(part, states[0])) is not None:
         raise Unreadable(f"{part.name} already has a broken surface near {say(place)}. Repair it first. file_summary.py shows every spot.")
     for s in strokes:
@@ -326,8 +328,10 @@ def confirm_plain(file, part):
 def put(file, part, clay):
     """Point the file at the new surface of one part. Everything else stays as it was."""
     doc, node = file.json, file.json["nodes"][part.node]
-    faces = clay.faces[:, ::-1] if np.linalg.det(part.matrix[:3, :3]) < 0 else clay.faces
-    made, data = primitive(doc, len(file.bytes), held(part, clay.points), faces)
+    turn = slice(None, None, -1 if np.linalg.det(part.matrix[:3, :3]) < 0 else 1)
+    # A part without normals stays without, so all of it looks the same.
+    normals = None if part.normals is None else unit(clay.shading @ part.matrix[:3, :3])[:, turn]
+    made, data = primitive(doc, len(file.bytes), held(part, clay.points), clay.faces[:, turn], normals)
     file.bytes += data
     material = {k: v for k, v in pieces(file, part)[0].items() if k == "material"}
     doc["meshes"].append({**doc["meshes"][node["mesh"]], "primitives": [{**made, **material}]})
@@ -338,7 +342,7 @@ def put(file, part, clay):
 
 def show(part, strokes, states, landed, meters):
     """Every stroke in a row: before, with a ring around the clay it reaches, after, and after from the side."""
-    rows, parts = [], [Part(part.name, clay.points, clay.faces) for clay in states]
+    rows, parts = [], [Part(part.name, clay.points, clay.faces, normals=None if part.normals is None else clay.shading) for clay in states]
     for s, before, after, (path, spots, _) in zip(strokes, parts, parts[1:], landed):
         center, view = (path.min(0) + path.max(0)) / 2, s["from"]
         height = 1.3 * (np.linalg.norm(np.ptp(path, 0)) + s["wide"])
