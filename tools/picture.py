@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from model import Unreadable, bounds, read
+from model import Unreadable, bounds, read, spread
 
 PAPER, INK, QUIET, TROUBLE = "#f5f5f3", "#1f2428", "#6b7278", "#d92d20"
 CLAY = np.array([186, 180, 172.0])
@@ -30,7 +30,7 @@ class Camera:
     yaw: float = 0
     elevation: float = 0
     center: tuple = (0, 0, 0)  # the point in the middle of the picture
-    height: float = 1          # metres from the picture's bottom to its top, at that point
+    height: float = 1          # meters from the picture's bottom to its top, at that point
     roll: float = 0            # turns the picture clockwise
     fov: float = 0             # top to bottom, in degrees. 0 draws without perspective
 
@@ -82,13 +82,15 @@ def fragments(xy, faces, size):
     f, y = spread(tall)
     y += first[f]
     # Each corner's weight changes evenly along a row: slope * x + start. A pixel is inside where all three are positive.
+    # Rounding could leave a pixel right between two faces out of both, so each reaches a billionth of a pixel past its sides.
     b, c = corners[:, [1, 2, 0]], corners[:, [2, 0, 1]]
     slope = ((b - c)[..., 1] / np.where(double, double, 1)[:, None])[f]
     across = ((c - b)[..., 0] / np.where(double, double, 1)[:, None])[f]
     start = across * (y[:, None] + 0.5 - b[f, :, 1]) - slope * b[f, :, 0]
+    hair = 1e-9 * np.hypot(slope, across)
     with np.errstate(divide="ignore", invalid="ignore"):
-        edge = -start / slope
-    low = np.where(slope > 0, edge, np.where((slope == 0) & (start < 0), np.inf, -np.inf)).max(1)
+        edge = -(start + hair) / slope
+    low = np.where(slope > 0, edge, np.where((slope == 0) & (start < -hair), np.inf, -np.inf)).max(1)
     high = np.where(slope < 0, edge, np.inf).min(1)
     left = np.ceil(np.clip(low, 0, size[0] + 1) - 0.5).astype(int)
     right = np.floor(np.clip(high, -1, size[0]) - 0.5).astype(int)
@@ -98,12 +100,6 @@ def fragments(xy, faces, size):
         i = some[i]
         x += left[i]
         yield f[i], y[i] * size[0] + x, slope[i] * (x[:, None] + 0.5) + start[i]
-
-
-def spread(counts):
-    """Row i repeated counts[i] times, and which repeat each one is."""
-    rows = np.repeat(np.arange(len(counts)), counts)
-    return rows, np.arange(len(rows)) - np.repeat(np.cumsum(counts) - counts, counts)
 
 
 def draw(parts, camera, size, crop=None):
@@ -119,9 +115,10 @@ def draw(parts, camera, size, crop=None):
         xyz = camera.project(part.points, size)
         xyz[:, :2] = (xyz[:, :2] - [left, top]) * zoom
         a, b, c = xyz[part.faces][:, :, :2].transpose(1, 0, 2)
-        behind = twice_area(a, b, c) > 0
+        behind = twice_area(a, b, c) > 1e-14 * np.abs(xyz[:, :2]).max() ** 2  # rounding alone can turn a face that is exactly edge-on
         for f, pixel, weight in fragments(xyz[:, :2], part.faces, (w, h)):
-            depth = (weight * xyz[part.faces[f], 2]).sum(1)
+            # Along an outline the face turned away is as near as the one in front, which must win.
+            depth = (weight * xyz[part.faces[f], 2]).sum(1) - behind[f] * 1e-6 * camera.height
             np.maximum.at(nearest, pixel, depth)
             seen = depth == nearest[pixel]
             f, pixel, weight = f[seen], pixel[seen], weight[seen]
@@ -242,9 +239,9 @@ def in_rows(things, count):
     return [things[i:i + count] for i in range(0, len(things), count)]
 
 
-def length(metres, digits=3):
-    size = abs(metres)
-    value, unit = (metres, "m") if size >= 1 or not size else (metres * 100, "cm") if size >= 0.01 else (metres * 1000, "mm")
+def length(meters, digits=3):
+    size = abs(meters)
+    value, unit = (meters, "m") if size >= 1 or not size else (meters * 100, "cm") if size >= 0.01 else (meters * 1000, "mm")
     whole, _, rest = f"{float(f'{value:.{digits}g}'):,.9f}".partition(".")
     return f"{whole}.{rest.rstrip('0')}".rstrip(".") + f" {unit}"
 
@@ -261,7 +258,7 @@ def command(doc):
 def close_up(ap):
     """The option to show a small area of the model."""
     ap.add_argument("--around", type=float, nargs=4, metavar=("X", "Y", "Z", "HEIGHT"),
-                    help="show only the area around this point, this many metres tall")
+                    help="show only the area around this point, this many meters tall")
 
 
 def close(parts, around):
