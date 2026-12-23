@@ -4,7 +4,7 @@ Read `area.json` for Reference validations. Any source works: photos, drawings, 
 
 ## Gather images
 
-1. **Cover every distinct part and join.** Collect sharp images at usable scale for each part that looks or moves differently, showing every join, opening and attachment clearly, plus a bare view without fur, hair or clothes.
+1. **Cover every distinct part and join.** Collect sharp images at usable scale for each part that looks or moves differently, showing every join, opening and fitting clearly, plus a bare view without fur, hair or clothes.
 2. **Label each image's use:**
    - **Vibe:** style and mood only. Never sets proportions.
    - **Generation:** inputs passed to an image generator.
@@ -28,7 +28,7 @@ A review must be independent: the reviewer neither gathered nor edited the image
 
 - Do the pictures make sense for the subject and agree across views?
 - Is every distinct part shown clearly enough to model from?
-- Inspect every join, opening and attachment up close: can a maker tell what connects to what, and how?
+- Inspect every join, opening and fitting up close: can a maker tell what connects to what, and how?
 - Does every picture list its source and say whether it was generated, with conflicts and guesses written down?
 - If `notes.md` contradicts a picture, treat it as a fault, never as a guess; a guess covers only what no picture shows.
 - For generated or edited pictures, trace off-center or one-sided features across views, and compare real subjects against real photos.

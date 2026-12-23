@@ -1,55 +1,111 @@
 {
-  "format": 1,
+  "format": 2,
   "id": "models",
   "name": "Models",
+  "types": [
+    {
+      "id": "static-mesh",
+      "name": "Static mesh",
+      "about": "A model without a skeleton, such as a prop, a weapon or a structure. Runs from Reference to LODs.",
+      "stages": [
+        "reference",
+        "blockout",
+        "refine",
+        "mesh",
+        "surface",
+        "lod"
+      ],
+      "optional": [
+        "lod"
+      ]
+    },
+    {
+      "id": "skeletal-mesh",
+      "name": "Skeletal mesh",
+      "about": "A model that bends or moves with a skeleton, such as a character or a creature. Adds Rigging and Animation.",
+      "stages": [
+        "reference",
+        "blockout",
+        "refine",
+        "mesh",
+        "surface",
+        "rig",
+        "animation",
+        "lod"
+      ],
+      "optional": [
+        "animation",
+        "lod"
+      ]
+    }
+  ],
   "stages": [
     {
       "id": "reference",
       "name": "Reference",
       "goal": "Gather images showing the asset from enough sides to shape it, plus close views of each part that looks or moves differently. Any source works, including photos, drawings, existing models or generated images.",
-      "done": "Images show the form from well-separated sides and show every distinct part clearly enough to model from. They agree on one design, and any conflict says which image to follow. Every image lists its source and marks whether it was generated. Anything unseen across the images is written down as a guess."
+      "done": "Images show the form from well-separated sides and show every distinct part clearly enough to model from. They agree on one design, and any conflict says which image to follow. Every image lists its source and marks whether it was generated. Anything unseen across the images is written down as a guess.",
+      "holds": "several"
     },
     {
       "id": "blockout",
       "name": "Blockout",
       "goal": "Match the silhouette and distribution of volume through the turn.",
-      "done": "Silhouette and volume distribution match the reference through the turn for every part and the whole assembly, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail."
+      "done": "Silhouette and volume distribution match the reference through the turn for every part and the whole assembly, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail.",
+      "holds": "one"
     },
     {
       "id": "refine",
       "name": "Refinement",
       "goal": "Shape smaller forms, plane breaks and surface relief on established volumes.",
-      "done": "Smaller forms and relief match the reference over the approved volumes. Preserve neighbors and keep geometry needed for profile, deformation or clearance. Decide what to bake later."
+      "done": "Smaller forms and relief match the reference over the approved volumes. Preserve neighbors and keep geometry needed for profile, deformation or clearance. Decide what to bake later.",
+      "holds": "one"
     },
     {
       "id": "mesh",
       "name": "Game mesh",
       "goal": "Build the playable geometry.",
-      "done": "Bare LOD0 preserves the approved form and fits its geometry budget through required poses. Test deformation before unwrapping. Check required UV islands for distortion, overlap and padding."
+      "done": "Bare LOD0 preserves the approved form and fits its geometry budget through required poses. Test deformation before unwrapping. Check required UV islands for distortion, overlap and padding.",
+      "holds": "one"
     },
     {
       "id": "surface",
       "name": "Materials",
       "goal": "Match surface detail and light response.",
-      "done": "UVs, maps and shading hold up under moving light and at target distance."
+      "done": "UVs, maps and shading hold up under moving light and at target distance.",
+      "holds": "one"
     },
     {
       "id": "rig",
       "name": "Rigging",
       "goal": "Control movement and deformation.",
-      "done": "Bind, limits, attachments and deformation pass through extreme poses and transitions."
+      "done": "Bind, limits, attachments and deformation pass through extreme poses and transitions.",
+      "holds": "one"
     },
     {
       "id": "animation",
       "name": "Animation",
       "goal": "Make required actions read in play.",
-      "done": "Timing, contacts, silhouettes and transitions hold at speed from player cameras."
+      "done": "Timing, contacts, silhouettes and transitions hold at speed from player cameras.",
+      "holds": "several"
     },
     {
       "id": "lod",
       "name": "LODs",
       "goal": "Manage cost across viewing distances.",
-      "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches."
+      "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches.",
+      "holds": "several"
+    }
+  ],
+  "tags": [
+    {
+      "id": "multi-part",
+      "name": "Multi-part",
+      "about": "The asset has parts that are made and reviewed separately and must fit together.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ]
     }
   ],
   "validations": [
@@ -57,8 +113,16 @@
       "id": "references-agree",
       "name": "References fit and agree",
       "proves": "The reviewer confirms the reference images make sense for the subject and agree with each other across views. When any image is generated or edited, the reviewer traces off-center or one-sided features across views to confirm they stay on the correct side, and compares generated images of a real subject against real photos.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "reference"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true
@@ -67,8 +131,16 @@
       "id": "looks-like-reference",
       "name": "Looks like the reference",
       "proves": "The reviewer confirms the outline and proportions look like the reference across every main view.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true
@@ -77,8 +149,16 @@
       "id": "holds-through-turn",
       "name": "Holds volume through turn",
       "proves": "The reviewer confirms the volume reads right all around, from a raised angle, and from an angle chosen after handoff.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true
@@ -87,8 +167,16 @@
       "id": "closed-surface",
       "name": "Closed surface",
       "proves": "Every shape is a closed surface, including thin sheets, with no holes, folded faces, flipped faces or surfaces passing through themselves. Separate shapes may overlap.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true
@@ -97,8 +185,16 @@
       "id": "plain-clay",
       "name": "Plain clay",
       "proves": "The entire model uses one neutral, opaque clay material with no textures or painted color.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true
@@ -106,11 +202,21 @@
     {
       "id": "fits-neighbors",
       "name": "Fits neighboring parts",
-      "proves": "Contacts and gaps where parts meet match the reference. Applies only to assets with multiple parts.",
+      "proves": "Contacts and gaps where parts meet match the reference.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
-      "required": false,
+      "tags": [
+        "multi-part"
+      ],
+      "on": [
+        "whole"
+      ],
+      "required": true,
       "evidence": true
     }
   ],
@@ -119,6 +225,10 @@
       "id": "clay-from-shapes",
       "name": "Clay from shapes",
       "use": "Turns a short list of soft and hard shapes into a closed, plain clay model with separate parts. Use it as one way to shape a Blockout by adjusting dimensions and re-running until the silhouette and volume match.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
@@ -128,6 +238,10 @@
       "id": "clay-brush",
       "name": "Clay brush",
       "use": "Pushes, pulls, swells, sinks or smooths one local spot on a plain clay model with a soft edge while leaving the rest untouched. Use it to fix a small local fault like a dent or flat cheek without reshaping the whole model.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
@@ -137,6 +251,10 @@
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
       "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath and flipped faces in red. Use it to inspect overall volume, symmetry, detail spots and face direction.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
@@ -146,6 +264,10 @@
       "id": "reference-overlay",
       "name": "Reference overlay",
       "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use it to spot outline and proportion drift even when one part is off.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
@@ -155,6 +277,10 @@
       "id": "depth-map",
       "name": "Depth map",
       "use": "Compares depth guessed from one reference picture with the model's depth from the same camera, coloring where large and small forms stick out or sink in too far relative to nearby clay. Use it as a hint to spot interior volume faults an outline misses, then inspect them by eye from another angle.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
@@ -164,6 +290,10 @@
       "id": "cross-sections",
       "name": "Cross sections",
       "use": "Slices through the model at chosen planes and draws each cut at one scale with one color per part. Use it to inspect wall thickness, hidden overlaps and gaps between neighboring parts.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
@@ -173,6 +303,10 @@
       "id": "file-summary",
       "name": "File summary",
       "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces, shading normals and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, clean shading, plain clay and triangle count.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
