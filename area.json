@@ -143,6 +143,15 @@
       "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png"
     },
     {
+      "id": "depth-map",
+      "name": "Depth map",
+      "use": "Compares depth guessed from one reference picture with the model's depth from the same camera, coloring where large and small forms stick out or sink in too far relative to nearby clay. Use it as a hint to spot interior volume faults an outline misses, then inspect them by eye from another angle.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/depth_map.py MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png"
+    },
+    {
       "id": "cross-sections",
       "name": "Cross sections",
       "use": "Slices through the model at chosen planes and draws each cut at one scale with one color per part. Use it to inspect wall thickness, hidden overlaps and gaps between neighboring parts.",

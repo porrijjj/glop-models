@@ -1,30 +1,26 @@
 # Review a Blockout
 
-A review must be independent: the reviewer neither made the files nor helped shape them. Read `area.json` for the required validations and inspect the model directly before reading anything the maker wrote.
+A review must be independent: the reviewer neither made the files nor helped shape them. Read `area.json` for required validations and inspect the model before reading anything the maker wrote.
 
-## Inspection order
+## How to inspect
 
-1. **Inspect the clay alone first.** Orbit the plain clay all the way around before opening any reference. Confirm that the form feels solid, balanced and believable on its own, then inspect likeness.
-2. **Read the maker's summary after your first look.** Confirm any recorded guesses and see which conflicts the maker resolved.
-3. **Compare against references in order:**
-   - Straight front and side views
-   - Angles between front and side
-   - Top and bottom views, plus at least one fresh angle chosen after handoff
-   - Close-ups of joins, openings and smaller parts
-   Pick the reference image that shows each feature most clearly.
-4. **Go part by part and join by join.** List every part and every join by name and answer whether each holds up. A broad glance catches a few faults and misses the rest.
+1. **Inspect the clay alone first.** Orbit the plain clay all around before opening references. Confirm the form feels solid, balanced and believable on its own, then inspect likeness.
+2. **Read the maker's notes next.** Confirm recorded guesses and see which conflicts were resolved.
+3. **Compare against references by judgment.** There is no fixed list or order of views. Pick angles that best expose the form, including at least one fresh angle chosen after handoff. Faults often hide in straight front and side views, turns between them, top, bottom and raised views, and close-ups of joins, openings and small parts. Match each feature to the reference showing it most clearly.
+4. **Go part by part and join by join.** Name every part and join and answer whether each holds up; a broad glance misses faults. On multi-part assets, confirm contacts and gaps match the reference (`fits-neighbors`).
 
 ## What to watch for
 
-- **Hidden edges:** confirm which surface an outline belongs to. Hair, fur and sleeves often conceal the true edge of the body underneath.
-- **Volume through the turn:** accurate front and side profiles can still hide a flat or pinched turn. Trace one continuous edge around the form, such as a jaw line, and watch where neighboring forms like the neck first emerge.
-- **Tool numbers are hints:** tools in `tools/` (`--help` for options) generate turnaround sheets, overlays, cross sections and geometry summaries. Percentages highlight where to inspect; your eye governs whether the model looks right and looks like the reference.
+- **Hidden edges:** confirm which surface an outline belongs to. Hair, fur and sleeves often conceal the true body edge underneath.
+- **Volume through the turn:** accurate front and side profiles can still hide a flat or pinched turn. Trace one continuous edge around the form, like a jaw line, and watch where neighboring forms like the neck emerge.
+- **Tool numbers are hints:** tools in `tools/` (`--help` for options) make turnaround sheets, overlays, cross sections and geometry summaries. Numbers point where to inspect; your eye governs whether the model looks right and matches the reference.
+- **Depth maps are hints:** `tools/depth_map.py` can point to interior volume faults an outline misses, though it misses uniform flatness and shows false marks even on a matching model, so always inspect flagged spots by eye from another angle.
 
 ## Writing findings and re-reviewing
 
 For every fault, record:
 - Where the fault starts and ends on the part
 - Which camera angle reveals it
-- What is already working nearby and should stay unchanged
+- What works nearby and should stay unchanged
 
-After the maker hands in a new revision, inspect the previously failing view together with its neighboring angles. Compare the new clay directly against the reference every time, using no earlier revision as a baseline.
+After a new revision, inspect the failing view with its neighboring angles. Compare the new clay directly against the reference every time, never using an earlier revision as a baseline.
