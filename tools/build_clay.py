@@ -48,14 +48,15 @@ Limbs and balls are soft, and so is a box with "blend" above 0. Soft shapes melt
 them. Everything else is hard, with exact flat faces and crisp joins. Soft shapes have two more numbers:
 
   blend     How wide the melted join is. Leave out for a crease. It also softens soft cuts, and cannot reach
-            across a hard shape, so list soft shapes first. A gap narrower than half of it closes. To keep a
-            tail off a leg, make only the end that joins with a wide blend, and the rest as another limb with
-            a small one.
+            across a hard shape, so list soft shapes first. A gap narrower than half of it closes, and a wall
+            that thin melts away. To keep a tail off a leg, make only the end that joins with a wide blend,
+            and the rest as another limb with a small one.
   square    0 (default) is fully round and 1 is nearly a box. For limbs and balls.
 
 "grain" is how fine soft clay is. Start near 1/150 of the model's longest side. Half the grain makes four
-times as many triangles. Soft shapes must be 3 grains thick or more. Give one number for all parts, or one
-per soft part like {"Body": 0.01, "Ears": 0.004}. Parts with only hard shapes need none.
+times as many triangles. Soft shapes must be 3 grains thick or more, and so must walls left by a cut using
+or sitting above "blend". For a thinner wall, cut without "blend" below every shape that uses it. Give one
+number for all parts, or one per soft part like {"Body": 0.01, "Ears": 0.004}. Parts with only hard shapes need none.
 """
 import argparse
 import json
@@ -68,9 +69,9 @@ from pathlib import Path
 import numpy as np
 from manifold3d import CrossSection, FillRule, JoinType, Manifold, Mesh
 
-from model import Part, Unreadable, facing
+from model import Part, Unreadable
 from picture import length
-from surface import joined
+from surface import surface
 
 EVERY = {"at": [0, 0, 0], "turn": [0, 0, 0], "mirror": False, "cut": False}
 KINDS = {"limb": {"blend": 0, "square": 0}, "ball": {"blend": 0, "square": 0}, "box": {"blend": 0, "round": 0},
@@ -79,6 +80,8 @@ LENGTHS = {"points", "at", "blend", "round", "thick"}
 FACING = {"front": np.eye(3), "left": np.eye(3)[[2, 1, 0]], "top": np.eye(3)[[0, 2, 1]]}  # columns: across, up and through the picture
 CLAY = {"name": "Clay", "pbrMetallicRoughness": {"baseColorFactor": [0.6, 0.6, 0.6, 1], "metallicFactor": 0, "roughnessFactor": 0.9}}
 THIN = 3                # grains. Anything thinner can fall between the points and break up
+WALL = 2                # grains. The same for a wall that a cut leaves
+EDGE = 6                # grains. Clay may be thinner than that this close to an edge
 MOST = 60_000_000       # points in one part, to limit memory
 FAR = 1e6               # no clay anywhere near
 ARC = 24                # flat sides around a full circle of a rounded edge
@@ -264,17 +267,19 @@ def spans(s, grain):
         yield middle - reach, middle + reach, there
 
 
-def melt(shapes, grain):
-    """One closed skin around soft shapes, blended in order."""
+def melt(shapes, grain, within, thin):
+    """One closed skin around soft shapes, blended in order. Only the space `within` two corners counts. Walls that would break up go in `thin`."""
     reach = max(s["blend"] for s in shapes) + 2 * grain  # nothing blends farther than this
     boxes = [[(low - reach, high + reach, far) for low, high, far in spans(s, grain)] for s in shapes]
     solid = [box for s, found in zip(shapes, boxes) if not s["cut"] for box in found]
     # Points sit on whole grains, wherever the clay is, so a change in one place moves nothing in another.
-    first = np.floor(np.min([low for low, _, _ in solid], 0) / grain).astype(int)
-    last = np.ceil(np.max([high for _, high, _ in solid], 0) / grain).astype(int)
+    ends = np.array([np.min([low for low, _, _ in solid], 0), np.max([high for _, high, _ in solid], 0)])
+    limits = np.reshape(within, (2, 3)) + [[-3 * grain], [3 * grain]]
     if any(s["mirror"] for s in shapes):  # then x = 0 is the middle of the grid
-        last[0] = max(last[0], -first[0])
-        first[0] = -last[0]
+        for x in (ends, limits):
+            x[:, 0] = np.abs(x[:, 0]).max() * np.array([-1, 1])
+    low, high = np.clip(ends, *limits)
+    first, last = np.floor(low / grain).astype(int), np.ceil(high / grain).astype(int)
     size = last - first + 1
     if size.prod() > MOST:
         raise Unreadable(f"{shapes[0]['part']} is too large for its grain. Make its grain at least {(size.prod() / MOST) ** (1 / 3):.2g} times larger.")
@@ -299,10 +304,25 @@ def melt(shapes, grain):
         # A cut that touches the clay brings some point just inside it closer to the surface, or out.
         if s["cut"] and not ((a > 0) & (after < np.minimum(a, grain) - grain * 1e-3)).any():
             raise Unreadable(MISSES.format(s["where"]))
+        if s["cut"]:
+            thin[s["where"], s["blend"]] = first + walls(-level, d, s["blend"], grain)
         level[near] = side * after
-        if not (level < 0).any():
+        if s["cut"] and not (level < 0).any():
             raise Unreadable(f"{s['where']} cuts away everything above it. Make it smaller or move it.")
     return skin(level, first, grain)
+
+
+def walls(inside, beyond, blend, grain):
+    """The points in every wall a cut leaves too thin for the grain, given how far each point is inside the clay and beyond the cut.
+
+    Clay that thins out quickly toward an edge is not a wall.
+    """
+    thick, broken = inside + beyond, WALL * grain
+    # Up to half the blend melts away. Twice the blend times the rest is the square of what is left.
+    least, most = blend / 2, broken if broken > blend else (blend + broken ** 2 / blend) / 2
+    at = np.argwhere((thick > least) & (thick < most) & (np.abs(inside - beyond) < grain))
+    slope = [(thick[tuple((at + step).T)] - thick[tuple((at - step).T)]) / 2 for step in np.eye(3, dtype=int)]
+    return at[np.linalg.norm(slope, axis=0) < (most - least) / EDGE]
 
 
 def corners(grid, flat=None):
@@ -369,14 +389,16 @@ def solid(s):
     if s["kind"] == "box":
         points = points[0]
         if edge:
-            made = Manifold.batch_hull([Manifold.sphere(edge, ARC).translate((c - 0.5) * (points - 2 * edge)) for c in CORNERS])
+            # An eighth of a ball for each corner. Whole balls have points inside the hull, or right on its flat faces, that can tear it.
+            ball = edge * Manifold.sphere(1, ARC).to_mesh64().vert_properties.round(9)
+            made = Manifold.hull_points(np.concatenate([ball[(ball * (2 * c - 1) >= 0).all(1)] + (c - 0.5) * (points - 2 * edge) for c in CORNERS]))
         else:
             made = Manifold.cube(points, True)
     else:
         a, b = points.T
         area = (a * np.roll(b, -1) - np.roll(a, -1) * b).sum() / 2
         flat = CrossSection([points[::1 if area > 0 else -1]], FillRule.EvenOdd)
-        if not np.isclose(flat.area(), abs(area), rtol=1e-6) or not area:
+        if flat.is_empty() or abs(flat.area() - abs(area)) > 1e-7 * np.ptp(points, 0).sum():
             raise Unreadable(f"{s['where']}: the {s['kind']} crosses itself or has no area. List its points in order around the edge.")
         if s["kind"] == "lathe":
             made = Manifold.revolve(flat, int(s["sides"])).rotate((-90, 0, 0))
@@ -387,77 +409,73 @@ def solid(s):
                 if flat.num_contour() != 1 or np.ptp(np.reshape(flat.bounds(), (2, 2)), 0).min() < np.ptp(np.reshape(whole.bounds(), (2, 2)), 0).min() / 2:
                     raise Unreadable(f"{s['where']}: \"round\" is too large for its thinnest place. Make it smaller.")
             made = Manifold.extrude(flat, s["thick"]).translate((0, 0, -s["thick"] / 2)).transform(np.column_stack([FACING[s["facing"]], np.zeros(3)]))
-    made = made.transform(np.column_stack([turned(s["turn"]), s["at"]]))
-    return made + made.mirror((1, 0, 0)) if s["mirror"] else made
+    return made.transform(np.column_stack([turned(s["turn"]), s["at"]]))
 
 
 # Parts
 
 def groups(shapes):
-    """The shapes of a part in order, with soft neighbors together. After the first hard shape, clay and cuts are kept apart."""
-    made = []
-    for s in shapes:
-        last = made[-1][-1] if made else None
-        if last and s["soft"] and last["soft"] and (len(made) == 1 or s["cut"] == last["cut"]):
-            made[-1].append(s)
-        elif last and s["soft"] and s["blend"]:
+    """The soft shapes at the start that melt together, then every other shape alone, to join or cut exactly."""
+    soft = next((i for i, s in enumerate(shapes) if not s["soft"]), len(shapes))
+    for s in shapes[soft:]:
+        if s.get("blend"):
             raise Unreadable(f"{s['where']} cannot blend here after a hard shape. Move it above the hard shapes, or remove \"blend\".")
-        else:
-            made.append([s])
-    return made
+    # A cut without a blend is cleaner done exactly, unless something still has to melt into what it leaves.
+    alone = next((i for i, s in enumerate(shapes[:soft]) if s["cut"] and not any(later["blend"] for later in shapes[i:soft])), soft)
+    return ([shapes[:alone]] if alone else []) + [[s] for s in shapes[alone:]]
 
 
-def body(shapes, grain):
+def body(shapes, grain, within, thin):
     """Soft shapes melted together, or one hard shape, ready to join or cut exactly."""
     if shapes[0]["soft"]:
-        points, faces = melt(shapes, grain)
-        made = Manifold(Mesh(points, faces.astype("u4", "C")))
-    else:
-        made = solid(shapes[0])
-    # Rounded, so a cut flush with a face leaves no film. Then flat areas need only a few faces.
-    return made.warp_batch(lambda p: p.round(7)).as_original().simplify()
+        points, faces = melt(shapes, grain, within, thin)
+        return clean(Manifold(Mesh(points, faces.astype("u4", "C"))))
+    made = clean(solid(shapes[0]))
+    if made.is_empty():
+        raise Unreadable(f"{shapes[0]['where']} is too thin to save. Make it thicker.")
+    return made + made.mirror((1, 0, 0)) if shapes[0]["mirror"] else made
+
+
+def clean(clay, close=0):
+    """Rounded, so a cut flush with a face leaves no film. Then points this close become one, and flat areas need only a few faces."""
+    return clay.warp_batch(lambda p: p.round(7)).as_original().simplify(close)
 
 
 def build(shapes, grain):
     """The points and faces of one part."""
     if shapes[0]["cut"]:
         raise Unreadable(f"{shapes[0]['where']} is a cut with nothing above it to cut. Move it below the clay it cuts.")
-    clay = Manifold()
+    clay, thin = Manifold(), {}
     for group in groups(shapes):
         if not group[0]["cut"]:
-            clay += body(group, grain)
+            clay += body(group, grain, (-FAR, -FAR, -FAR, FAR, FAR, FAR), thin)
             continue
-        group = [{**s, "cut": False} for s in group]
-        for s in group:
-            shared = clay ^ body([s], grain)
-            if shared.volume() <= 1e-7 * shared.surface_area():  # thinner than what is rounded away
-                raise Unreadable(MISSES.format(s["where"]))
-        clay -= body(group, grain)
+        made = body([{**group[0], "cut": False}], grain, clay.bounding_box(), thin)
+        shared = clay ^ made
+        if not shared.volume() > 1e-7 * shared.surface_area():  # thinner than what is rounded away
+            raise Unreadable(MISSES.format(group[0]["where"]))
+        clay -= made
         if clay.is_empty():
-            raise Unreadable(f"{group[-1]['where']} cuts away everything above it. Make it smaller or move it.")
-    mesh = clay.to_mesh()
-    return tidy(mesh.vert_properties.astype(float), mesh.tri_verts.astype(int))
-
-
-def tidy(points, faces):
-    """Close up slivers a few steps of the file's 32-bit numbers wide. Exact cuts leave some, and saving could fold them."""
-    tiny = 4e-6 * np.abs(points).max()
-    ends = np.stack([faces, np.roll(faces, -1, 1)], 2).reshape(-1, 2)
-    short = np.linalg.norm(points[ends[:, 0]] - points[ends[:, 1]], axis=1) < tiny
-    faces = joined(len(points), ends[short])[faces]
-    # Leave out faces squeezed to a line, and every two that now lie back to back.
-    _, same, count = np.unique(np.sort(faces, 1) @ [len(points) ** 2, len(points), 1], return_inverse=True, return_counts=True)
-    faces = faces[(faces != np.roll(faces, 1, 1)).all(1) & (count[same] == 1)]
-    sides = np.linalg.norm(points[faces] - points[np.roll(faces, -1, 1)], axis=2)
-    for i in np.flatnonzero(np.linalg.norm(facing(points, faces), axis=1) < tiny * sides.max(1)):
-        # Its longest side runs past a corner. Join that corner to the face on the other side instead.
-        a, b, c = np.roll(faces[i], -sides[i].argmax())
-        beside = np.flatnonzero((faces == a).any(1) & (faces == b).any(1) & (faces != c).all(1))
-        if len(beside) == 1:
-            d = faces[beside[0]].sum() - a - b
-            if not ((faces == c).any(1) & (faces == d).any(1)).any():
-                faces[i], faces[beside[0]] = (c, a, d), (c, d, b)
-    return points, faces
+            raise Unreadable(f"{group[0]['where']} cuts away everything above it. Make it smaller or move it.")
+    # Joins and cuts leave slivers, and saving in the file's 32-bit numbers would fold them, so points a few steps apart become one.
+    # Very rarely that folds a face too. Then try a longer distance, and then none.
+    step = float(np.spacing(np.float32(np.abs(clay.bounding_box()).max())))
+    for close in (16, 64, 0):
+        mesh = (clean(clay, close * step) if close else clay).to_mesh()
+        part = Part(shapes[0]["part"], mesh.vert_properties.astype(float), mesh.tri_verts.astype(int))
+        if not len(part.faces):
+            raise Unreadable(f"{part.name} is too thin to save. Make it thicker.")
+        if any(map(len, surface(part)[0].values())):
+            continue
+        for (where, blend), spots in thin.items():
+            # A later shape may have covered the wall or cut it away, and a few points can be the corner of an edge.
+            if len(spots) > EDGE and len({*map(tuple, spots.tolist())}.intersection(map(tuple, np.rint(part.points / grain).astype(int).tolist()))) > EDGE:
+                fix = 'remove "blend" and place' if blend else "move"
+                raise Unreadable(f"{where} leaves a wall too thin for the grain and would break up. "
+                                 f"Make the cut smaller, lower the grain, or {fix} it below every shape with \"blend\".")
+        return part.points, part.faces
+    raise Unreadable(f"{part.name} came out with a broken surface, so nothing was saved. "
+                     "Where two shapes only just touch, make them clearly overlap or leave a small gap.")
 
 
 def pack(parts):

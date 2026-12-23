@@ -1,7 +1,7 @@
 """Find what is wrong with a part's surface: holes, flipped or folded faces, and places where it passes through itself."""
 import numpy as np
 
-from model import facing
+from model import facing, joined
 
 EXACT = 5e-7    # a few steps of the 32-bit numbers in the file, next to the model's own size
 AT_ONCE = 500_000  # pairs worked on together, to limit memory
@@ -30,11 +30,11 @@ def surface(part):
     crowded = order[(~uneven & (count > 2))[edge[order]]]
     pairs = np.concatenate([plain.reshape(-1, 2), around(crowded, points[edges[edge[crowded]]], edge[crowded], unit[crowded // 3], forward[crowded])])
 
-    # Two faces that meet are folded when they lie on each other. A thin sharp sheet is not folded.
+    # Two faces that meet are folded when they lie on each other, no farther apart than one step of the file's numbers. A thin sharp sheet is not folded.
     i, j = pairs.T // 3
     long = np.linalg.norm(np.subtract(*points[edges[edge[pairs[:, 0]]]].transpose(1, 0, 2)), axis=1)
     deep = np.minimum(size[i], size[j]) / long
-    folded = ((unit[i] * unit[j]).sum(1) < 0) & (deep > exact) & (np.linalg.norm(np.cross(unit[i], unit[j]), axis=1) * deep < exact)
+    folded = ((unit[i] * unit[j]).sum(1) < 0) & (deep > exact) & (np.linalg.norm(np.cross(unit[i], unit[j]), axis=1) * deep < exact / 8)
 
     # Faces that meet along an edge make one shape. A shape whose volume is negative is inside out, unless it hollows out another.
     beside = np.stack([loose[:-1], loose[1:]], 1)[edge[loose[:-1]] == edge[loose[1:]]]
@@ -84,18 +84,6 @@ def around(sides, ends, edge, unit, forward):
     first = order[np.r_[True, (np.diff(edge[order]) != 0) | (np.diff(level[order]) != 0)]]
     place[first[~enters[first]]] += len(sides)  # its partner is before it, around the start
     return sides[np.lexsort((place, level, edge))].reshape(-1, 2)
-
-
-def joined(count, pairs):
-    """One number for everything that is connected."""
-    group = np.arange(count)
-    while True:
-        a, b = group[pairs].T
-        if (a == b).all():
-            return group
-        np.minimum.at(group, np.maximum(a, b), np.minimum(a, b))
-        while (group[group] != group).any():
-            group = group[group]
 
 
 def hollows(number, corners, shape, past):

@@ -194,7 +194,7 @@ if __name__ == "__main__":
     way.add_argument("--facing", type=float, nargs=2, metavar=("YAW", "ELEVATION"),
                      help="cut at an angle by giving the view direction looking straight onto the cut. "
                           "To cut across an arm pointing to the model's left and 30 degrees down, look from the hand: 90 -30")
-    ap.add_argument("--at", type=float, nargs="+", metavar="METRES", help="where to cut, along that direction")
+    ap.add_argument("--at", type=float, nargs="+", metavar="METERS", help="where to cut, along that direction")
     ap.add_argument("--count", type=int, default=7, choices=range(1, 24), metavar="1-23", help="how many cuts when --at is left out")
     close_up(ap)
     run(cross_sections, ap)

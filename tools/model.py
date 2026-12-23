@@ -12,7 +12,7 @@ import numpy as np
 
 KINDS = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-CREASE = 25  # degrees. A round form with 16 sides turns 22.5 at each and looks smooth, while a shallow ridge stays crisp
+CREASE = 25  # degrees. A round form with 16 sides turns 22.5 at each and still looks smooth
 CAN_IGNORE = {"KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform"}
 
 
@@ -51,13 +51,17 @@ class Part:
         points, faces = self.places
         normal = facing(points, faces)
         unit = normal / np.maximum(np.linalg.norm(normal, axis=1), 1e-300)[:, None]
-        # Each corner takes the mean of the faces at its place that turn less than CREASE from its own. Larger ones count more, so flat areas stay flat.
+        # Each corner takes the mean of the faces at its place that turn less than CREASE from its own and do not meet it in a ridge.
+        # Larger ones count more, so flat areas stay flat.
         place, count = faces.ravel(), np.bincount(faces.ravel())
         around = np.argsort(place, kind="stable") // 3
         row, step = spread(count[place])
-        other = around[(np.cumsum(count) - count)[place[row]] + step]
-        alike = np.einsum("ij,ij->i", unit[row // 3], unit[other]) > np.cos(np.radians(CREASE))
-        row, other = row[alike], other[alike]
+        face, other = row // 3, around[(np.cumsum(count) - count)[place[row]] + step]
+        level = np.einsum("ij,ij->i", unit.take(face, 0), unit.take(other, 0))
+        alike = level > np.cos(np.radians(CREASE))
+        row, face, other, level = row[alike], face[alike], other[alike], level[alike]
+        smooth = ~ridges(normal, face, other, level, 0.01 * np.linalg.norm(np.ptp(points, 0)))
+        row, other = row[smooth], other[smooth]
         mean = np.stack([np.bincount(row, normal[other, k], len(place)) for k in range(3)], 1)
         return (mean / np.maximum(np.linalg.norm(mean, axis=1), 1e-300)[:, None]).reshape(-1, 3, 3)
 
@@ -158,6 +162,50 @@ def facing(points, faces):
     """The direction each face points. Its length is twice the area."""
     a, b, c = points[faces].transpose(1, 0, 2)
     return np.cross(b - a, c - a)
+
+
+def ridges(normal, face, other, level, small):
+    """Which of these pairs of faces meet in a ridge. `level` is 1 where they face the same way.
+
+    Flat panels meet in a ridge unless they are sides of one curve: then the turn between them carries on past the far side of both,
+    or at least of the narrower one. Panels less than about `small` across never do, so fine clay stays soft.
+    """
+    flat, count, ridge = level > np.cos(np.radians(1)), len(normal), np.zeros(len(face), bool)
+    once = np.flatnonzero(flat & (face < other))
+    panel = joined(count, np.stack([face[once], other[once]], 1))
+    area = np.bincount(panel, np.linalg.norm(normal, axis=1), count) / 2
+    broad = (area > small ** 2)[panel]
+    rows = np.flatnonzero(~flat)
+    rows = rows[broad[face[rows]] & broad[other[rows]]]
+    rows = rows[panel[face[rows]] != panel[other[rows]]]
+    # Every two panels that meet, once from each side, and which way the second one turns from the first.
+    pairs, back = np.unique(panel[face[rows]] * count + panel[other[rows]], return_inverse=True)
+    a, b = np.divmod(pairs, count)
+    mean = np.stack([np.bincount(panel, normal[:, k], count) for k in range(3)], 1)
+    mean /= np.maximum(np.linalg.norm(mean, axis=1), 1e-300)[:, None]
+    turn = mean[b] - mean[a]
+    turn /= np.maximum(np.linalg.norm(turn, axis=1), 1e-300)[:, None]
+    # It carries on where another neighbor of the first turns nearly the opposite way. A far smaller one is only a rounded rim.
+    many = np.bincount(a, minlength=count)
+    i, step = spread(many[a])
+    far = (np.cumsum(many) - many)[a[i]] + step
+    on = np.bincount(i, (np.einsum("ij,ij->i", turn[i], turn[far]) < -0.6) & (area[a[i]] < 4 * area[b[far]]), len(a)) > 0
+    reverse = np.searchsorted(pairs, b * count + a)
+    curve = on & (on[reverse] | (area[a] < 1.5 * area[b]))
+    ridge[rows] = ~(curve | curve[reverse])[back]
+    return ridge
+
+
+def joined(count, pairs):
+    """One number for everything that is connected."""
+    group = np.arange(count)
+    while True:
+        a, b = group[pairs].T
+        if (a == b).all():
+            return group
+        np.minimum.at(group, np.maximum(a, b), np.minimum(a, b))
+        while (group[group] != group).any():
+            group = group[group]
 
 
 def spread(counts):

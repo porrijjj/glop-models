@@ -87,7 +87,7 @@ def fragments(xy, faces, size):
     slope = ((b - c)[..., 1] / np.where(double, double, 1)[:, None])[f]
     across = ((c - b)[..., 0] / np.where(double, double, 1)[:, None])[f]
     start = across * (y[:, None] + 0.5 - b[f, :, 1]) - slope * b[f, :, 0]
-    hair = 1e-9 * np.hypot(slope, across)
+    hair = 1e-9 * (np.abs(slope) + np.abs(across))
     with np.errstate(divide="ignore", invalid="ignore"):
         edge = -(start + hair) / slope
     low = np.where(slope > 0, edge, np.where((slope == 0) & (start < -hair), np.inf, -np.inf)).max(1)

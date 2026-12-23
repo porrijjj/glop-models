@@ -13,7 +13,8 @@ subject's left, top, right and bottom in pixels. The box can reach past the pict
 is cut off. With two spots the box is only needed to compare width and height.
 """
 import warnings
-from dataclasses import replace
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -26,19 +27,32 @@ OUTLINE, MISSING, SPOT = "#ff1f6b", "#1677d2", "#12a150"
 TALL = 720
 
 
-def load(path):
+@contextmanager
+def opened(path):
+    """A picture turned the right way up. A problem with it ends in one plain sentence."""
     try:
         with warnings.catch_warnings(action="ignore"), Image.open(path) as picture:
-            picture = ImageOps.exif_transpose(picture)
-            if picture.mode[0] in "IF":  # more than 8 bits of gray, which Pillow would clip
-                gray = np.asarray(picture, float)
-                full = 65535 if picture.mode[0] == "I" else max(gray.max(), 1)
-                picture = Image.fromarray((gray / full * 255).clip(0, 255).round().astype("u1"))
-            return picture.convert("RGBA")
+            yield ImageOps.exif_transpose(picture)
     except Image.DecompressionBombError:
         raise Unreadable(f"{path.name} is too large. Make a smaller copy first.") from None
     except (OSError, SyntaxError, ValueError):
         raise Unreadable(f"Could not read the picture {path.name}.") from None
+
+
+def load(path):
+    with opened(path) as picture:
+        if picture.mode[0] in "IF":  # more than 8 bits of gray, which Pillow would clip
+            gray = np.asarray(picture, float)
+            full = 65535 if picture.mode[0] == "I" else max(gray.max(), 1)
+            picture = Image.fromarray((gray / full * 255).clip(0, 255).round().astype("u1"))
+        return picture.convert("RGBA")
+
+
+def window(picture, area, size):
+    """An area of a picture at another size. Shrinking averages, so thin lines stay. Outside the picture everything is zero."""
+    x, y = int(np.floor(area[0])), int(np.floor(area[1]))
+    piece = area[0] - x, area[1] - y, area[2] - x, area[3] - y
+    return picture.crop((x, y, x + int(np.ceil(piece[2])) + 1, y + int(np.ceil(piece[3])) + 1)).resize(size, Image.Resampling.BICUBIC, piece)
 
 
 def subject(alpha):
@@ -131,10 +145,7 @@ def compare(parts, camera, reference, box, area, known=None):
     zoom = TALL / max(bottom - top, right - left)
     w, h = max(round((right - left) * zoom), 1), max(round((bottom - top) * zoom), 1)
     model = draw(parts, camera, reference.size, (left, top, zoom, w, h))
-    # Shrinking averages, so thin lines stay.
-    x, y = int(np.floor(left)), int(np.floor(top))
-    piece = left - x, top - y, left - x + w / zoom, top - y + h / zoom
-    photo = reference.crop((x, y, x + int(np.ceil(piece[2])) + 1, y + int(np.ceil(piece[3])) + 1)).resize((w, h), Image.Resampling.BICUBIC, piece)
+    photo = window(reference, (left, top, left + w / zoom, top + h / zoom), (w, h))
     here, there = (np.asarray(p.getchannel("A")) > 127 for p in (model, photo))
     across, down = left + (np.arange(w) + 0.5) / zoom, top + (np.arange(h) + 0.5) / zoom
     for covered, limits in ((here, known), (there, box)):
@@ -143,8 +154,18 @@ def compare(parts, camera, reference, box, area, known=None):
     return photo, model, here, there
 
 
-def reference_overlay(args, parts):
-    reference = load(args.reference)
+@dataclass
+class LinedUp:
+    camera: Camera
+    area: tuple      # around the subject and the model, in the reference's pixels
+    known: list      # what the reference can show of the subject. None when its background is not transparent
+    cut: np.ndarray  # whether the subject goes on past the left, top, right and bottom
+    fitted: str      # what it was lined up on
+    sizes: str       # how width and height compare
+
+
+def line_up(args, parts, reference):
+    """Find the camera that puts the model over the subject, from the options in `line_up_options`."""
     size, clear = reference.size, reference.getchannel("A").point(lambda a: 255 * (a > 127))
     cut_out = clear.getextrema()[0] == 0
     if cut_out and not clear.getbbox():
@@ -174,29 +195,58 @@ def reference_overlay(args, parts):
         camera, _, side = fit(points, camera, box, size, seen)
         fitted = f"Fitted by {('width', 'height')[side]}."
     low, high = extent(points, camera, size)
-    if box:
-        whole = [s for s in (0, 1) if seen[:, s].all() and (args.spot or s != side)]
-        fitted += " " * bool(whole) + sizes((high - low) / np.subtract(box[2:], box[:2]), whole)
-    if cut.any():
-        lost = " and ".join(name for name, both in zip(("width", "height"), seen.all(0)) if not both)
-        fitted += f" Subject is cut off at the {edges(cut)}" + (f", so its {lost} cannot be compared." if lost else ".")
-
+    whole = [s for s in (0, 1) if box and seen[:, s].all() and (args.spot or s != side)]
+    compared = sizes((high - low) / np.subtract(box[2:], box[:2]), whole) if whole else ""
     # Only the area around the subject.
     around = np.array([low, high] + ([box[:2], box[2:]] if box else []))
     edge = 0.08 * np.ptp(around, 0).max()
-    area = *(around.min(0) - edge), *(around.max(0) + edge)
-    photo, model, here, there = compare(parts, camera, reference, args.box, area, known)
-    notes = [fitted]
+    return LinedUp(camera, (*(around.min(0) - edge), *(around.max(0) + edge)), known, cut, fitted, compared)
+
+
+def line_up_options(ap, close=""):
+    """The options that say where the subject is and which camera to use. `close` adds what else a close-up does."""
+    ap.add_argument("--reference", type=Path, required=True, metavar="PICTURE")
+    ap.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"), help="where the subject is, in the reference's pixels")
+    ap.add_argument("--spot", type=float, nargs=5, action="append", default=[], metavar=("ACROSS", "DOWN", "X", "Y", "Z"),
+                    help="line up on this pixel of the reference and this place on the model. Give it twice")
+    ap.add_argument("--around", type=float, nargs=3, metavar=("ACROSS", "DOWN", "HEIGHT"),
+                    help=f"show only the area around this pixel of the reference, this many pixels tall{close}. The fit stays the same")
+    ap.add_argument("--yaw", type=float, required=True, help="0 is the front, 90 the model's own left side")
+    ap.add_argument("--elevation", type=float, default=0, help="how far the camera is raised")
+    ap.add_argument("--roll", type=float, default=0, help="how far to turn the model clockwise in the picture")
+    ap.add_argument("--fov", type=float, default=0, help="the picture's field of view from top to bottom. Leave out for a flat drawing")
+
+
+def close_area(around):
+    """The area of a close-up, and how to say it."""
+    x, y, tall = around
+    if not tall > 0:
+        raise Unreadable("Height after --around must be greater than zero.")
+    return (x - tall / 2, y - tall / 2, x + tall / 2, y + tall / 2), f"Close-up around pixel {x:g} {y:g}, {tall:g} pixels tall."
+
+
+def view(args):
+    lens = f"field of view {args.fov:g}°" if args.fov else "no perspective"
+    return f"Yaw {args.yaw:g}°, elevation {args.elevation:g}°, roll {args.roll:g}°, {lens}"
+
+
+def reference_overlay(args, parts):
+    reference = load(args.reference)
+    found = line_up(args, parts, reference)
+    camera, area, cut, cut_out = found.camera, found.area, found.cut, found.known is not None
+    said = [found.fitted, found.sizes]
+    if cut.any():
+        lost = "" if args.box else " and ".join(np.array(["width", "height"])[cut.reshape(2, 2).any(0)])
+        said.append(f"Subject is cut off at the {edges(cut)}" + (f", so its {lost} cannot be compared." if lost else "."))
+    photo, model, here, there = compare(parts, camera, reference, args.box, area, found.known)
+    notes = [" ".join(filter(None, said))]
     if cut_out:
         off = f"{(here ^ there).sum() / max(there.sum(), 1):.1%} of the {'visible subject' if cut.any() else 'subject'}"
         notes.append(f"Red extends past the reference; blue falls short. Total difference: {off}.")
     if args.around:
-        x, y, tall = args.around
-        if not tall > 0:
-            raise Unreadable("Height after --around must be greater than zero.")
-        area = x - tall / 2, y - tall / 2, x + tall / 2, y + tall / 2
-        photo, model, here, there = compare(parts, camera, reference, args.box, area, known)
-        notes.append(f"Close-up around pixel {x:g} {y:g}, {tall:g} pixels tall. Fit and error apply to the whole model.")
+        area, close = close_area(args.around)
+        photo, model, here, there = compare(parts, camera, reference, args.box, area, found.known)
+        notes.append(f"{close} Fit and error apply to the whole model.")
 
     over = on_paper(photo)
     if cut_out:
@@ -209,23 +259,13 @@ def reference_overlay(args, parts):
     pictures = [on_paper(photo), on_paper(model), over]
     if args.spot:
         want, places = np.split(np.array(args.spot), [2], 1)
-        for picture, spots in zip(pictures, (want, camera.project(places, size)[:, :2], want)):
+        for picture, spots in zip(pictures, (want, camera.project(places, reference.size)[:, :2], want)):
             mark(picture, (spots - area[:2]) * over.height / (area[3] - area[1]), SPOT)
-    view = f"Yaw {args.yaw:g}°, elevation {args.elevation:g}°, roll {args.roll:g}°, " + (f"field of view {args.fov:g}°" if args.fov else "no perspective")
-    sheet = page("Reference overlay", [*notes, view], [list(zip(pictures, ("Reference", "Model", "Model over reference")))])
+    sheet = page("Reference overlay", [*notes, view(args)], [list(zip(pictures, ("Reference", "Model", "Model over reference")))])
     return sheet, f"{args.out}: {' '.join(notes)}", True
 
 
 if __name__ == "__main__":
     ap = command(__doc__)
-    ap.add_argument("--reference", type=Path, required=True, metavar="PICTURE")
-    ap.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"), help="where the subject is, in the reference's pixels")
-    ap.add_argument("--spot", type=float, nargs=5, action="append", default=[], metavar=("ACROSS", "DOWN", "X", "Y", "Z"),
-                    help="line up on this pixel of the reference and this place on the model. Give it twice")
-    ap.add_argument("--around", type=float, nargs=3, metavar=("ACROSS", "DOWN", "HEIGHT"),
-                    help="show only the area around this pixel of the reference, this many pixels tall. The fit stays the same")
-    ap.add_argument("--yaw", type=float, required=True, help="0 is the front, 90 the model's own left side")
-    ap.add_argument("--elevation", type=float, default=0, help="how far the camera is raised")
-    ap.add_argument("--roll", type=float, default=0, help="how far to turn the model clockwise in the picture")
-    ap.add_argument("--fov", type=float, default=0, help="the picture's field of view from top to bottom. Leave out for a flat drawing")
+    line_up_options(ap)
     run(reference_overlay, ap)
