@@ -8,9 +8,9 @@ The model is moved and scaled evenly until it is as tall as the subject, or as w
 wider than tall. It is never stretched. When one part has the wrong size, that puts the others off too.
 Then line up on two spots that are right: for each, its pixel in the reference and its place on the model.
 
-A reference with a clear background needs no box. Otherwise give the subject's left, top, right and
-bottom in pixels. The box can reach past the picture when the subject is cut off. With two spots the
-box is only needed to compare width and height.
+A reference on a transparent background needs no --box unless the subject is cut off. Otherwise give the
+subject's left, top, right and bottom in pixels. The box can reach past the picture when the subject
+is cut off. With two spots the box is only needed to compare width and height.
 """
 import warnings
 from dataclasses import replace
@@ -41,6 +41,22 @@ def load(path):
         raise Unreadable(f"Could not read the picture {path.name}.") from None
 
 
+def subject(alpha):
+    """The left, top, right and bottom of what is not clear. The soft pixels on an edge count for as much as they cover."""
+    cover, sides = np.asarray(alpha) / 255, []
+    for line in (cover.max(0), cover.max(1)):
+        first, last = np.flatnonzero(line > 0.5)[[0, -1]]
+        line = np.r_[0, line, 0]
+        sides.append((first + 1 - line[first:first + 2].sum(), last + line[last + 1:last + 3].sum()))
+    return np.transpose(sides).ravel().tolist()
+
+
+def edges(cut):
+    """Name the picture's edges, given one yes or no for each."""
+    *most, last = [name for name, yes in zip(("left", "top", "right", "bottom"), np.ravel(cut)) if yes]
+    return f"{', '.join(most)} and {last} edges" if most else f"{last} edge"
+
+
 def settle(camera, size, error):
     """Move and scale the camera until nothing is off. `error` gives how many times too large the model is, and the pixels it is off by."""
     for _ in range(60):  # perspective changes a little each time it moves
@@ -52,17 +68,23 @@ def settle(camera, size, error):
     raise Unreadable("The model could not be fitted. Use a smaller field of view.")
 
 
-def fit(points, camera, box, size):
-    """Fill the longer side of the box. Also gives how much of its width and height the model takes up, and which side was fitted."""
-    want = np.array([box[2] - box[0], box[3] - box[1]], float)
-    middle = np.array([box[0] + box[2], box[1] + box[3]]) / 2
+def fit(points, camera, box, size, seen=True):
+    """Fill the longer side of the box. Also gives how much of its width and height the model takes up, and which side was fitted.
+
+    `seen` says which ends of the subject are in the picture: left and top, then right and bottom.
+    """
+    box, seen = np.reshape(box, (2, 2)), np.broadcast_to(seen, (2, 2))
+    want = box[1] - box[0]
     side = int(want[1] >= want[0])
+    if not (seen[:, side].all() and seen.any(0).all()):
+        raise Unreadable(f"Subject reaches the {edges(~seen)} of the image, so its {('width', 'height')[side]} is unknown. Pass --box or two spots.")
 
     def error(camera):
-        low, high = extent(points, camera, size)
-        if not (high - low)[side] > 0:
+        ends = np.array(extent(points, camera, size))
+        long = (ends[1] - ends[0])[side]
+        if not long > 0:
             raise Unreadable("The model is flat from this angle.")
-        return (high - low)[side] / want[side], (low + high) / 2 - middle
+        return long / want[side], ((ends - box) * seen).sum(0) / seen.sum(0)
     camera = settle(camera, size, error)
     return camera, np.subtract(*extent(points, camera, size)[::-1]) / want, side
 
@@ -100,8 +122,11 @@ def sizes(ratio, sides):
     return " ".join([f"Model is {' and '.join(wrong)}."] * bool(wrong) + fine)
 
 
-def compare(parts, camera, reference, box, area):
-    """The same area of the reference and the model, and which pixels each covers. Outside the box nothing counts as the subject."""
+def compare(parts, camera, reference, box, area, known=None):
+    """The same area of the reference and the model, and which pixels each covers.
+
+    Nothing outside the box counts as the subject, and nothing outside what is known counts as the model.
+    """
     left, top, right, bottom = area
     zoom = TALL / max(bottom - top, right - left)
     w, h = max(round((right - left) * zoom), 1), max(round((bottom - top) * zoom), 1)
@@ -111,9 +136,10 @@ def compare(parts, camera, reference, box, area):
     piece = left - x, top - y, left - x + w / zoom, top - y + h / zoom
     photo = reference.crop((x, y, x + int(np.ceil(piece[2])) + 1, y + int(np.ceil(piece[3])) + 1)).resize((w, h), Image.Resampling.BICUBIC, piece)
     here, there = (np.asarray(p.getchannel("A")) > 127 for p in (model, photo))
-    if box:
-        across, down = left + (np.arange(w) + 0.5) / zoom, top + (np.arange(h) + 0.5) / zoom
-        there = there & (across > box[0]) & (across < box[2]) & ((down > box[1]) & (down < box[3]))[:, None]
+    across, down = left + (np.arange(w) + 0.5) / zoom, top + (np.arange(h) + 0.5) / zoom
+    for covered, limits in ((here, known), (there, box)):
+        if limits:
+            covered &= (across > limits[0]) & (across < limits[2]) & ((down > limits[1]) & (down < limits[3]))[:, None]
     return photo, model, here, there
 
 
@@ -121,17 +147,22 @@ def reference_overlay(args, parts):
     reference = load(args.reference)
     size, clear = reference.size, reference.getchannel("A").point(lambda a: 255 * (a > 127))
     cut_out = clear.getextrema()[0] == 0
-    box = args.box or (clear.getbbox() if cut_out else None)
     if cut_out and not clear.getbbox():
         raise Unreadable("Image is empty.")
+    box = args.box or (subject(reference.getchannel("A")) if cut_out else None)
     if len(args.spot) not in (0, 2):
         raise Unreadable("Pass --spot twice, once for each spot.")
     if not box and not args.spot:
-        raise Unreadable("This picture has no clear background, so say where the subject is with --box.")
+        raise Unreadable("This picture has no transparent background, so say where the subject is with --box.")
     if box and (box[0] >= box[2] or box[1] >= box[3]):
         raise Unreadable("Write the box as left, top, right, bottom.")
     if box and not clear.crop([int(np.floor(v)) for v in box[:2]] + [int(np.ceil(v)) for v in box[2:]]).getbbox():
         raise Unreadable(f"Selected box is empty. Image size is {size[0]} by {size[1]} pixels.")
+    # A subject that touches the picture's edge goes on past it, as far as anyone can tell. A box from the user says how far.
+    frame = 0, 0, *size
+    cut = np.subtract(box, frame) * (1, 1, -1, -1) < (0 if args.box else 0.02) if box else np.zeros(4, bool)
+    seen = ~cut.reshape(2, 2) | bool(args.box)
+    known = np.where(cut, frame, (-np.inf, -np.inf, np.inf, np.inf)).tolist() if cut_out else None
 
     low, high = bounds(parts)
     camera = Camera(args.yaw, args.elevation, tuple((low + high) / 2), 4 * np.linalg.norm(high - low), args.roll, args.fov)
@@ -140,26 +171,31 @@ def reference_overlay(args, parts):
         camera, off = fit_spots(args.spot, camera, size)
         fitted = f"Aligned on two spots {'within a pixel' if off <= 1 else f'within {np.ceil(off):.0f} pixels'}."
     else:
-        camera, ratio, side = fit(points, camera, box, size)
-        fitted = f"Fitted by {('width', 'height')[side]}. {sizes(ratio, [1 - side])}"
+        camera, _, side = fit(points, camera, box, size, seen)
+        fitted = f"Fitted by {('width', 'height')[side]}."
     low, high = extent(points, camera, size)
-    if args.spot and box:
-        fitted += " " + sizes((high - low) / np.subtract(box[2:], box[:2]), [0, 1])
+    if box:
+        whole = [s for s in (0, 1) if seen[:, s].all() and (args.spot or s != side)]
+        fitted += " " * bool(whole) + sizes((high - low) / np.subtract(box[2:], box[:2]), whole)
+    if cut.any():
+        lost = " and ".join(name for name, both in zip(("width", "height"), seen.all(0)) if not both)
+        fitted += f" Subject is cut off at the {edges(cut)}" + (f", so its {lost} cannot be compared." if lost else ".")
 
     # Only the area around the subject.
     around = np.array([low, high] + ([box[:2], box[2:]] if box else []))
     edge = 0.08 * np.ptp(around, 0).max()
     area = *(around.min(0) - edge), *(around.max(0) + edge)
-    photo, model, here, there = compare(parts, camera, reference, box, area)
+    photo, model, here, there = compare(parts, camera, reference, args.box, area, known)
     notes = [fitted]
     if cut_out:
-        notes.append(f"Red extends past the reference; blue falls short. Total difference: {(here ^ there).sum() / max(there.sum(), 1):.1%} of the subject.")
+        off = f"{(here ^ there).sum() / max(there.sum(), 1):.1%} of the {'visible subject' if cut.any() else 'subject'}"
+        notes.append(f"Red extends past the reference; blue falls short. Total difference: {off}.")
     if args.around:
         x, y, tall = args.around
         if not tall > 0:
             raise Unreadable("Height after --around must be greater than zero.")
         area = x - tall / 2, y - tall / 2, x + tall / 2, y + tall / 2
-        photo, model, here, there = compare(parts, camera, reference, box, area)
+        photo, model, here, there = compare(parts, camera, reference, args.box, area, known)
         notes.append(f"Close-up around pixel {x:g} {y:g}, {tall:g} pixels tall. Fit and error apply to the whole model.")
 
     over = on_paper(photo)

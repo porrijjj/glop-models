@@ -59,27 +59,28 @@ def many(count, what):
 def file_summary(args, parts):
     low, high = bounds(parts)
     wide, tall, deep = map(length, high - low)
-    about, spots, not_closed, crossed = [], [], [], []
+    about, spots, faulty, crossed = [], [], [], []
     for p in parts:
         found, shapes = surface(p)
         found = {k: v for k, v in found.items() if len(v)}
         spots += found.values()
         text = f"{p.name}: {len(p.faces):,} triangles, {many(shapes, 'shape')}. "
-        wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.3f}' for x in v[0])}" for k, v in found.items()]
+        digits = max(0, 3 - int(np.floor(np.log10(max(np.ptp(bounds([p]), 0).max(), 1e-9)))))  # to a thousandth of its size or finer
+        wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.{digits}f}' for x in v[0])}" for k, v in found.items()]
         about.append((text + ", ".join(wrong) + ".", TROUBLE) if wrong else text + "Closed.")
         crossed += [p.name] if "crossing face" in found else []
-        not_closed += [p.name] if found.keys() - {"crossing face"} else []
+        faulty += [p.name] if found.keys() - {"crossing face"} else []
     plain, colors = looks(parts)
     if len(colors) > 1:
         plain.append(f"{len(colors)} different colors")
 
     facts = [f"{wide} wide, {tall} tall, {deep} deep. {sum(len(p.faces) for p in parts):,} triangles."]
-    if not_closed:
-        facts.append((f"Surface is not closed: {', '.join(not_closed)}.", TROUBLE))
+    if faulty:
+        facts.append((f"Surface has faults: {', '.join(faulty)}.", TROUBLE))
     if crossed:
         facts.append((f"Surface passes through itself: {', '.join(crossed)}.", TROUBLE))
     if not spots:
-        facts.append("Every surface is closed.")
+        facts.append("Every surface is closed, with no flipped, folded or crossing faces.")
     facts += [(f"Clay is not plain: {', '.join(plain)}.", TROUBLE) if plain else "Clay is plain.", *about]
 
     cameras, size = frame(parts, VIEWS, 420)
