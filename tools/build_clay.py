@@ -98,12 +98,7 @@ EDGES = [(a, b) for a in range(8) for b in range(a, 8) if np.abs(CORNERS[a] - CO
 
 def load(path, only=()):
     """The parts in a source file: {name: (grain, shapes)}, in meters. `only` keeps the parts with those names, and never reads the rest."""
-    try:
-        source = json.loads(path.read_text("utf-8-sig"), object_pairs_hook=once)
-    except (OSError, UnicodeDecodeError) as e:
-        raise Unreadable(f"Could not read {path.name}: {getattr(e, 'strerror', None) or 'it is not a text file'}.") from None
-    except json.JSONDecodeError as e:
-        raise Unreadable(f"{path.name} is not valid JSON at line {e.lineno}: {e.msg}.") from None
+    source = opened(path)
     if not isinstance(source, dict) or not isinstance(source.get("parts"), dict) or not source["parts"]:
         raise Unreadable('The source needs "parts", with at least one named part holding a list of shapes.')
     known("The source", source, ["unit", "grain", "parts"])
@@ -124,6 +119,16 @@ def load(path, only=()):
             s.update({key: s[key] * unit for key in LENGTHS & s.keys()})
         parts[part] = grain and grain * unit, shapes
     return parts
+
+
+def opened(path):
+    """What a source file says, before any of it is checked."""
+    try:
+        return json.loads(path.read_text("utf-8-sig"), object_pairs_hook=once)
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unreadable(f"Could not read {path.name}: {getattr(e, 'strerror', None) or 'it is not a text file'}.") from None
+    except json.JSONDecodeError as e:
+        raise Unreadable(f"{path.name} is not valid JSON at line {e.lineno}: {e.msg}.") from None
 
 
 def once(pairs):
@@ -515,24 +520,44 @@ def build(shapes, grain):
 
 def pack(parts):
     """The bytes of a GLB with one node for each part."""
-    data, views, accessors, meshes = b"", [], [], []
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(len(parts)))}],
+           "nodes": [{"name": name, "mesh": i} for i, name in enumerate(parts)], "meshes": [], "materials": [CLAY], "accessors": [], "bufferViews": []}
+    data = b""
     for name, (points, faces) in parts.items():
-        # Corners at one place that face the same way are one. Adding 0 leaves only one kind of zero.
-        corners = np.concatenate([points[faces], Part(name, points, faces).normals], 2).reshape(-1, 6).astype("<f4") + 0
-        _, first, corner = np.unique(corners.view("V24"), return_index=True, return_inverse=True)
-        for rows, kind, shape in ((corners[first, :3], 5126, "VEC3"), (corners[first, 3:], 5126, "VEC3"), (corner.astype("<u4").reshape(-1, 1), 5125, "SCALAR")):
-            views.append({"buffer": 0, "byteOffset": len(data), "byteLength": rows.nbytes})
-            accessors.append({"bufferView": len(views) - 1, "componentType": kind, "count": len(rows), "type": shape,
-                              "min": rows.min(0).tolist(), "max": rows.max(0).tolist()})
-            data += rows.tobytes()
-        at = len(accessors) - 3
-        meshes.append({"name": name, "primitives": [{"attributes": {"POSITION": at, "NORMAL": at + 1}, "indices": at + 2, "material": 0}]})
-    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(len(meshes)))}],
-           "nodes": [{"name": m["name"], "mesh": i} for i, m in enumerate(meshes)], "meshes": meshes, "materials": [CLAY],
-           "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}]}
-    text = json.dumps(doc).encode()
+        made, more = primitive(doc, len(data), points, faces)
+        data += more
+        doc["meshes"].append({"name": name, "primitives": [{**made, "material": 0}]})
+    return glb(doc, data)
+
+
+def primitive(doc, start, points, faces):
+    """A surface as a GLB lists it, and its bytes, which go in the file from `start` on."""
+    # Corners at one place that face the same way are one. Adding 0 leaves only one kind of zero.
+    corners = np.concatenate([points[faces], Part("", points, faces).normals], 2).reshape(-1, 6).astype("<f4") + 0
+    _, first, corner = np.unique(corners.view("V24"), return_index=True, return_inverse=True)
+    data, views, accessors = b"", doc["bufferViews"], doc["accessors"]
+    for rows, kind, shape in ((corners[first, :3], 5126, "VEC3"), (corners[first, 3:], 5126, "VEC3"), (corner.astype("<u4").reshape(-1, 1), 5125, "SCALAR")):
+        views.append({"buffer": 0, "byteOffset": start + len(data), "byteLength": rows.nbytes})
+        accessors.append({"bufferView": len(views) - 1, "componentType": kind, "count": len(rows), "type": shape,
+                          "min": rows.min(0).tolist(), "max": rows.max(0).tolist()})
+        data += rows.tobytes()
+    at = len(accessors) - 3
+    return {"attributes": {"POSITION": at, "NORMAL": at + 1}, "indices": at + 2}, data
+
+
+def glb(doc, data):
+    """The bytes of a GLB from its description and its numbers."""
+    text = json.dumps({**doc, "buffers": [{"byteLength": len(data)}]}).encode()
     text += b" " * (-len(text) % 4)
     return struct.pack("<4sIII4s", b"glTF", 2, 28 + len(text) + len(data), len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data
+
+
+def save(out, data):
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+    except OSError as e:
+        raise Unreadable(f"Could not save {out.name}: {e.strerror}.") from None
 
 
 def build_clay(source, out, only=()):
@@ -541,11 +566,7 @@ def build_clay(source, out, only=()):
     if out.suffix.lower() != ".glb":
         raise Unreadable("Name the model something.glb.")
     parts = {name: build(shapes, grain) for name, (grain, shapes) in load(source, only).items()}
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(pack(parts))
-    except OSError as e:
-        raise Unreadable(f"Could not save {out.name}: {e.strerror}.") from None
+    save(out, pack(parts))
     points = np.concatenate([points for points, _ in parts.values()])
     wide, tall, deep = map(length, np.ptp(points, 0).tolist())
     counts = ", ".join(f"{name} {len(faces):,}" for name, (_, faces) in parts.items())
