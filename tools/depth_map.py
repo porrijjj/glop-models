@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
 from model import Unreadable
-from picture import PAPER, TROUBLE, command, fragments, in_rows, on_paper, page, run
+from picture import PAPER, TROUBLE, closeness, command, in_rows, on_paper, page, run
 from reference_overlay import MISSING, close_area, compare, edges, line_up, line_up_options, load, opened, view, window
 
 UNSURE, ALIKE = "#9a9fa4", "#fbfaf8"
@@ -102,19 +102,6 @@ def estimate(picture, path, download=False):
 def numbers(values, area, size):
     """An area of an image of numbers, at another size."""
     return np.asarray(window(Image.fromarray(values.astype("f4")), area, size), float)
-
-
-def closeness(parts, camera, size, area, shape):
-    """How near the model is at every pixel of an area, in pixels of that area. -inf where there is none."""
-    zoom = shape[0] / (area[2] - area[0])
-    unit = size[1] / camera.height * zoom * (camera.height / 2 / np.tan(np.radians(camera.fov) / 2) if camera.fov else 1)
-    nearest = np.full(shape[0] * shape[1], -np.inf)
-    for part in parts:
-        xyz = camera.project(part.points, size)
-        xyz[:, :2] = (xyz[:, :2] - area[:2]) * zoom
-        for f, pixel, weight in fragments(xyz[:, :2], part.faces, shape):
-            np.maximum.at(nearest, pixel, (weight * xyz[part.faces[f], 2]).sum(1) * unit)
-    return nearest.reshape(shape[::-1])
 
 
 def shifted(values, down, across):

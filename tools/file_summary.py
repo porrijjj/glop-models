@@ -6,8 +6,8 @@ Ends with exit code 1 if anything is wrong.
 """
 import numpy as np
 
-from model import bounds
-from picture import TROUBLE, command, draw, frame, length, mark, on_paper, page, run
+from model import bounds, joined
+from picture import TROUBLE, closeness, command, draw, frame, length, mark, on_paper, page, run
 from surface import surface
 
 VIEWS = [(30, 20), (210, 20), (120, -20), (300, 60)]
@@ -56,6 +56,17 @@ def many(count, what):
     return f"{count:,} " + (what if count == 1 else what.replace(noun, noun + "s", 1))
 
 
+def faults(found, near):
+    """The ends and middles of all trouble spots, together for each fault. Spots about `near` apart or less are one fault."""
+    ends = np.concatenate([v.reshape(len(v), -1, 3)[:, [0, -1]] for v in found.values()])
+    # Points in one box of a grid belong together. A second grid, half a box over, joins most of what the sides of the first keep apart.
+    boxes = [np.insert(np.floor(ends.reshape(-1, 3) / near / 2 + half), 0, half, 1) for half in (0, 0.5)]
+    one, two = np.unique(np.concatenate(boxes), axis=0, return_inverse=True)[1].reshape(2, -1)
+    fault = joined(2 * len(one), np.concatenate([np.stack([one, two], 1), one.reshape(-1, 2)]))[one[::2]]
+    points = np.concatenate([ends, ends.mean(1, keepdims=True)], 1)
+    return [points[fault == n].reshape(-1, 3) for n in np.unique(fault)]
+
+
 def file_summary(args, parts):
     low, high = bounds(parts)
     wide, tall, deep = map(length, high - low)
@@ -63,10 +74,10 @@ def file_summary(args, parts):
     for p in parts:
         found, shapes = surface(p)
         found = {k: v for k, v in found.items() if len(v)}
-        spots += found.values()
+        spots += faults(found, np.ptp([low, high], 0).max() / 50) if found else []
         text = f"{p.name}: {len(p.faces):,} triangles, {many(shapes, 'shape')}. "
         digits = max(0, 3 - int(np.floor(np.log10(max(np.ptp(bounds([p]), 0).max(), 1e-9)))))  # to a thousandth of its size or finer
-        wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.{digits}f}' for x in v[0])}" for k, v in found.items()]
+        wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.{digits}f}' for x in v[0].reshape(-1, 3).mean(0))}" for k, v in found.items()]
         about.append((text + ", ".join(wrong) + ".", TROUBLE) if wrong else text + "Closed.")
         crossed += [p.name] if "crossing face" in found else []
         faulty += [p.name] if found.keys() - {"crossing face"} else []
@@ -87,10 +98,15 @@ def file_summary(args, parts):
     tiles = []
     for camera in cameras:
         tile = on_paper(draw(parts, camera, size))
+        near = spots and closeness(parts, camera, size, (0, 0, *size), size)
         for spot in spots:
-            mark(tile, camera.project(spot, size))
+            spot = camera.project(spot, size)
+            across, down = spot[:, :2].astype(int).T
+            mark(tile, spot, dashed=not (spot[:, 2] * size[1] / camera.height > near[down, across] - 1).any())
         tiles.append((tile, camera.label))
     words = "\n".join(f if isinstance(f, str) else f[0] for f in facts)
+    if spots:
+        facts.append("Red rings mark each fault. A dashed ring is behind the surface you see.")
     return page("File summary", facts, [tiles]), words, not (spots or plain)
 
 
