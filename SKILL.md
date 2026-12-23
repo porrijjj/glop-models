@@ -1,8 +1,22 @@
 ---
 name: glop-models
-description: Make, change or review 3D game assets. Not ready for use yet.
+description: Make, revise or review 3D game assets through staged handoffs and visual validations. Use when gathering references, shaping a Blockout in plain clay, or reviewing a 3D model handoff.
 ---
 
 # 3D models
 
-This skill is still a skeleton. Tell the user it has no instructions yet and stop.
+This skill structures 3D game asset work into stages with independent reviews and visual evidence.
+
+**Current coverage:** Only the **Reference** and **Blockout** stages are ready. Later stages listed in `area.json` (Refinement through LODs) do not have guides or tools yet; tell the user and stop if asked to run them.
+
+## Where to start
+
+Read `area.json` for the stages, validations and tools, and `core/README.md` for asset files, status rules, forks, comments and publishing the dashboard. Run any script in `tools/` with `--help` for usage.
+
+Read only the guide for your current task:
+
+- **Gathering, matching or reviewing references:** read `guides/references.md`.
+- **Making or revising a Blockout:** read `guides/making.md`.
+- **Reviewing a Blockout handoff:** read `guides/reviewing.md`.
+
+Tools in `tools/` are optional aids. The stage rules, required validations in `area.json` and an independent review are mandatory.

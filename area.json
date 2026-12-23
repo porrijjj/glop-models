@@ -116,6 +116,15 @@
   ],
   "tools": [
     {
+      "id": "clay-from-shapes",
+      "name": "Clay from shapes",
+      "use": "Turns a short list of soft and hard shapes into a closed, plain clay model with separate parts. Use it as one way to shape a Blockout by adjusting dimensions and re-running until the silhouette and volume match.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/build_clay.py SOURCE.json --out MODEL.glb"
+    },
+    {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
       "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath and flipped faces in red. Use it to inspect overall volume, symmetry, detail spots and face direction.",

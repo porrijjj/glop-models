@@ -1,6 +1,6 @@
 """Read a GLB file: its named parts in place, and what its materials use.
 
-Everything here follows glTF: metres, Y up, and the front of the model facing +Z.
+Everything here follows glTF: meters, Y up, and the front of the model facing +Z.
 """
 import json
 import struct
@@ -12,6 +12,7 @@ import numpy as np
 
 KINDS = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+CREASE = 25  # degrees. A round form with 16 sides turns 22.5 at each and looks smooth, while a shallow ridge stays crisp
 CAN_IGNORE = {"KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform"}
 
 
@@ -25,20 +26,40 @@ class Part:
     name: str
     points: np.ndarray                             # (n, 3)
     faces: np.ndarray                              # (m, 3) rows of points
-    normals: np.ndarray                            # (m, 3, 3) one per face corner
     materials: list = field(default_factory=list)  # as written in the file, None for the default
     painted: bool = False                          # has vertex colors
 
     @cached_property
-    def welded(self):
-        """The points with every place listed once, and the faces on them. Leaves out faces squeezed to a line, as at the tip of a ball."""
+    def places(self):
+        """The points with every place listed once, and the faces on them."""
         order = np.lexsort(self.points.T)
         points = self.points[order]
         new = np.r_[True, (points[1:] != points[:-1]).any(1)]
         same = np.empty(len(points), int)
         same[order] = np.cumsum(new) - 1
-        faces = same[self.faces]
-        return points[new], faces[(faces != np.roll(faces, 1, 1)).all(1)]
+        return points[new], same[self.faces]
+
+    @cached_property
+    def welded(self):
+        """The same, without faces squeezed to a line, as at the tip of a ball."""
+        points, faces = self.places
+        return points, faces[(faces != np.roll(faces, 1, 1)).all(1)]
+
+    @cached_property
+    def normals(self):
+        """Which way the surface faces at every corner of every face, (m, 3, 3). The file's own normals may be left from an older shape, so they are never read."""
+        points, faces = self.places
+        normal = facing(points, faces)
+        unit = normal / np.maximum(np.linalg.norm(normal, axis=1), 1e-300)[:, None]
+        # Each corner takes the mean of the faces at its place that turn less than CREASE from its own. Larger ones count more, so flat areas stay flat.
+        place, count = faces.ravel(), np.bincount(faces.ravel())
+        around = np.argsort(place, kind="stable") // 3
+        row, step = spread(count[place])
+        other = around[(np.cumsum(count) - count)[place[row]] + step]
+        alike = np.einsum("ij,ij->i", unit[row // 3], unit[other]) > np.cos(np.radians(CREASE))
+        row, other = row[alike], other[alike]
+        mean = np.stack([np.bincount(row, normal[other, k], len(place)) for k in range(3)], 1)
+        return (mean / np.maximum(np.linalg.norm(mean, axis=1), 1e-300)[:, None]).reshape(-1, 3, 3)
 
 
 class File:
@@ -99,10 +120,9 @@ class File:
 
     def _part(self, node, mesh, place):
         name = " ".join((node.get("name") or mesh.get("name") or self.path.stem).encode("utf-8", "replace").decode().split())
-        part, points, faces, normals = Part(name, *[None] * 3), [], [], []
+        part, points, faces = Part(name, None, None), [], []
         if not np.linalg.det(place[:3, :3]):
             raise Unreadable(f"{name} is scaled to zero and has no volume.")
-        turn = np.linalg.inv(place[:3, :3]).T
         for surface in mesh["primitives"]:
             if surface.get("mode", 4) != 4:
                 raise Unreadable(f"{name} is not made of plain triangles.")
@@ -114,12 +134,11 @@ class File:
             p = p @ place[:3, :3].T + place[:3, 3]
             if np.linalg.det(place[:3, :3]) < 0:  # glTF turns the faces of a mirrored part around
                 f = f[:, ::-1]
-            normals.append((self._values(has["NORMAL"]) @ turn.T)[f] if "NORMAL" in has else np.repeat(facing(p, f)[:, None], 3, 1))
             faces.append(f + sum(map(len, points)))
             points.append(p)
             part.materials.append(self.json["materials"][surface["material"]] if "material" in surface else None)
             part.painted |= any(a.startswith("COLOR_") for a in has)
-        part.points, part.faces, part.normals = map(np.concatenate, (points, faces, normals))
+        part.points, part.faces = np.concatenate(points), np.concatenate(faces)
         return part
 
 
@@ -139,6 +158,12 @@ def facing(points, faces):
     """The direction each face points. Its length is twice the area."""
     a, b, c = points[faces].transpose(1, 0, 2)
     return np.cross(b - a, c - a)
+
+
+def spread(counts):
+    """Row i repeated counts[i] times, and which repeat each one is."""
+    rows = np.repeat(np.arange(len(counts)), counts)
+    return rows, np.arange(len(rows)) - np.repeat(np.cumsum(counts) - counts, counts)
 
 
 def read(paths, only=()):
