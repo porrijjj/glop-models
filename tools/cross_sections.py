@@ -2,25 +2,43 @@
 
 python cross_sections.py MODEL.glb --out sections.png [--across y] [--at 0.4 0.9]
 python cross_sections.py ARM.glb SLEEVE.glb --facing 90 25 --count 8 --out sleeve.png
+python cross_sections.py MODEL.glb --around 0.1 0.45 0.2 0.12 --out elbow.png
 
-Each cut is seen from the side it faces. Without --at, the cuts are spread evenly along the model.
+Each cut is seen from the side it faces. Without --at, the cuts are spread evenly along the model,
+or along the area given with --around. A cut through an open surface is marked open.
 """
 import numpy as np
 from PIL import Image, ImageDraw
 
-from model import Unreadable
-from picture import INK, PAPER, Camera, command, draw, font, in_rows, length, on_paper, page, run, spread
+from model import Unreadable, bounds
+from picture import INK, PAPER, QUIET, TROUBLE, Camera, angle, close, close_up, command, draw, font, in_rows, length, mark, on_paper, page, run, spread
 
-FACING = {"x": (90, 0), "y": (0, 90), "z": (0, 0)}
+FACING = {"y": (0, 90), "x": (90, 0), "z": (0, 0)}
 COLORS = ["#3b7dd8", "#e08a1e", "#2f9e6e", "#8a5fd0", "#c2528b", "#4aa3b5", "#9a7b2f", "#6d7681"]
 SIZE = 330
 
 
+def colors(count):
+    """A color for every part. After the first few, each new one is as far as possible from all before it."""
+    steps = np.arange(24, 232, 8)
+    pool = np.stack(np.meshgrid(steps, steps, steps), -1).reshape(-1, 3)
+    pool = pool[pool @ [0.3, 0.59, 0.11] < 165]  # paler ones are hard to see on white
+    used = [np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) for c in (INK, TROUBLE, *COLORS[:count])]
+    far = np.full(len(pool), np.inf)
+    for number in range(count + 2):
+        if number == len(used):
+            used.append(pool[far.argmax()])
+        # The eye tells greens apart best and reds least.
+        far = np.minimum(far, (pool - used[number]) ** 2 @ [2, 4, 3])
+    return [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in used[2:]]
+
+
 def cut(part, axes, at):
     """Where the plane crosses the part: line ends in the plane, with the inside always on the left."""
-    q = part.points @ axes
+    points, faces = part.welded
+    q = points @ axes
     above = q[:, 2] > at
-    faces = part.faces[(above[part.faces].sum(1) % 3) > 0]
+    faces = faces[(above[faces].sum(1) % 3) > 0]
     a, b = faces, np.roll(faces, -1, 1)
     out, back = above[a] & ~above[b], ~above[a] & above[b]
 
@@ -47,66 +65,123 @@ def filled(lines, w, h):
     return (np.cumsum(turns, 1)[:, :w] != 0) & closed[:, None]
 
 
+def loose_ends(lines):
+    """Where the outline stops. A closed surface has none."""
+    ends, which = np.unique(lines.reshape(-1, 2) @ [1, 1j], return_inverse=True)
+    ends = ends[np.bincount(which, np.tile([1, -1], len(lines)), len(ends)) != 0]
+    return np.column_stack([ends.real, ends.imag])
+
+
+def apart(places, gap, end):
+    """Move numbers along a line until they are readable, each as near its place as it can be. `places` go up."""
+    gap = min(gap, end / max(len(places) - 1, 1))
+    steps = gap * np.arange(len(places))
+    slack = places - steps
+    slack = (np.maximum.accumulate(slack) + np.minimum.accumulate(slack[::-1])[::-1]) / 2
+    return np.clip(slack, 0, end - steps[-1]) + steps
+
+
+def cut_planes(parts, axes, yaw, places, low, high):
+    """The whole model from the side, with each cut marked on it."""
+    whole = bounds(parts)
+    side = Camera(yaw - 90, 0, tuple(np.mean(whole, 0)), np.linalg.norm(np.subtract(*whole)) * 1.25)
+    key = on_paper(draw(parts, side, (SIZE, SIZE)))
+    pen = ImageDraw.Draw(key)
+    past = 0.03 * (high - low)[1]
+    ends = np.array([[(low + high)[0] / 2, up, at] for at in places for up in (low[1] - past, high[1] + past)])
+    lines = side.project(ends @ axes.T, (SIZE, SIZE))[:, :2].reshape(-1, 2, 2)
+    along = lines[0, 1] - lines[0, 0]
+    along /= np.linalg.norm(along)
+    down = np.array([-along[1], along[0]])
+    order = np.argsort(lines[:, 1] @ down)
+    # Numbers sit on a line of their own beside the cuts, clear of the picture's edges.
+    flat = lines[order, 1] @ down
+    middle = np.full(2, SIZE / 2) @ down
+    margin = 10
+    spots = apart(flat - middle + SIZE / 2 - margin, 13 + 5 * abs(down[0]), SIZE - 2 * margin) + middle - SIZE / 2 + margin
+    for number, was, now in zip(order, flat, spots):
+        start, end = lines[number]
+        elbow, turn = end + along * 6, end + along * 16 + down * (now - was)
+        pen.line([tuple(start), tuple(end)], INK, 1)
+        pen.line([tuple(end), tuple(elbow - along * 4), tuple(turn)], QUIET, 1)
+        pen.text(tuple(turn + along * 9), str(number + 1), INK, font(12), "mm", stroke_width=2, stroke_fill=PAPER)
+    return key
+
+
 def cross_sections(args, parts):
-    yaw, elevation = args.facing or FACING[args.across]
+    size = np.subtract(*bounds(parts)[::-1])
+    across = args.across or max(FACING, key=lambda a: size["xyz".index(a)])
+    yaw, elevation = args.facing or FACING[across]
     axes = Camera(yaw, elevation).axes()
     q = np.concatenate([p.points[np.unique(p.faces)] for p in parts]) @ axes
     low, high = q.min(0), q.max(0)
+    reach, middle, words = (high - low)[:2].max() * 1.1, (low + high)[:2] / 2, ""
+    if args.around:
+        point, reach, words = close(parts, args.around)
+        point = np.array(point) @ axes
+        middle = point[:2]
+        low, high = np.r_[point[:2] - reach / 2, max(low[2], point[2] - reach / 2)], np.r_[point[:2] + reach / 2, min(high[2], point[2] + reach / 2)]
     places = args.at or list(low[2] + (np.arange(args.count) + 0.5) / args.count * (high[2] - low[2]))
-    outside = [p for p in places if not low[2] < p < high[2]]
+    ends = q[:, 2].min(), q[:, 2].max()
+    outside = [p for p in places if not ends[0] < p < ends[1]]
     if outside:
-        raise Unreadable(f"{outside[0]:g} is outside the model, which runs from {low[2]:.4g} to {high[2]:.4g} in this direction")
-
-    reach = (high - low)[:2].max() * 1.1
-    middle = (low + high)[:2] / 2
+        raise Unreadable(f"{length(outside[0])} is outside the model bounds ({length(ends[0])} to {length(ends[1])} along this axis).")
+    for digits in range(3, 9):  # until cuts close together read differently
+        names = [length(p, digits) for p in places]
+        if len(set(names)) == len(set(places)):
+            break
     grid = min((s * 10.0 ** e for e in range(-6, 4) for s in (1, 2, 5)), key=lambda g: abs(np.log(g * 8 / reach)))
-    big = SIZE * 2
+    big, paint = SIZE * 2, colors(len(parts))
 
     def pixels(xy):
         return (xy - middle) / reach * [big, -big] + big / 2
 
-    overlap, tiles = False, []
-    for number, at in enumerate(places, 1):
+    overlap, opened, tiles = False, 0, []
+    for number, (at, name) in enumerate(zip(places, names), 1):
         tile = Image.new("RGB", (big, big), "white")
         pen = ImageDraw.Draw(tile)
         for i in range(-20, 21):
             x, y = pixels(np.round(middle / grid) * grid + i * grid)
             pen.line([(x, 0), (x, big)], "#e6e8ea", 2)
             pen.line([(0, y), (big, y)], "#e6e8ea", 2)
-        cuts = [pixels(cut(p, axes, at)) for p in parts]
+        cuts = [cut(p, axes, at) for p in parts]
+        loose = np.concatenate([loose_ends(lines) for lines in cuts])
+        cuts = [pixels(lines) for lines in cuts]
         insides = [filled(lines, big, big) for lines in cuts]
-        for i, inside in enumerate(insides):
-            tile.paste(COLORS[i % len(COLORS)], mask=Image.fromarray(inside * np.uint8(110)))
+        for color, inside in zip(paint, insides):
+            tile.paste(color, mask=Image.fromarray(inside * np.uint8(110)))
         shared = np.sum(insides, 0) > 1
         overlap |= shared.any()
         tile.paste(INK, mask=Image.fromarray(shared * np.uint8(150)))
-        for i, lines in enumerate(cuts):
+        for color, lines in zip(paint, cuts):
             for (a, b) in lines:
-                pen.line([tuple(a), tuple(b)], COLORS[i % len(COLORS)], 4)
-        tiles.append((tile.resize((SIZE, SIZE), Image.Resampling.BOX), f"{number}.  {at:.3f} m"))
+                pen.line([tuple(a), tuple(b)], color, 4)
+        tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
+        if len(loose):
+            opened += 1
+            mark(tile, pixels(loose) / 2)
+        tiles.append((tile, (f"{number}.  {name}, open", TROUBLE) if len(loose) else f"{number}.  {name}"))
 
-    # A view from the side, with each cut marked on it.
-    side = Camera(yaw - 90, 0, tuple(axes @ ((low + high) / 2)), np.linalg.norm(high - low) * 1.1)
-    key = on_paper(draw(parts, side, (SIZE, SIZE)))
-    pen = ImageDraw.Draw(key)
-    for number, at in enumerate(places, 1):
-        ends = np.array([[*(low + high)[:2] / 2, at]] * 2)
-        ends[:, 1] = low[1] - 0.03 * reach, high[1] + 0.03 * reach
-        (x0, y0, _), (x1, y1, _) = side.project(ends @ axes.T, (SIZE, SIZE))
-        pen.line([(x0, y0), (x1, y1)], INK, 1)
-        pen.text((x1, y1), str(number), INK, font(12), "mb", stroke_width=2, stroke_fill=PAPER)
-
-    notes = [f"One scale. Grid squares are {length(grid)}." + (" Dark shading marks overlapping parts." if overlap else "")]
+    way = f"facing {angle(yaw, elevation)}" if args.facing else f"across {across}"
+    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(grid)}."
+    notes = [about + (" Dark shading marks overlapping parts." if overlap else "")]
+    if opened:
+        notes.append((f"{opened} {'cut crosses' if opened == 1 else 'cuts cross'} an open surface. Rings mark where the outline breaks.", TROUBLE))
+    else:
+        notes.append("Every cut outline is closed. Empty space inside an outline marks a dip or hollow.")
+    said = " ".join(n if isinstance(n, str) else n[0] for n in notes)
     if len(parts) > 1:
-        notes += [(p.name, COLORS[i % len(COLORS)]) for i, p in enumerate(parts)]
-    return page("Cross sections", notes, in_rows([(key, "Cut planes"), *tiles], 4)), f"{args.out}: {len(places)} cuts. {notes[0]}", True
+        notes += [(p.name, color) for p, color in zip(parts, paint)]
+    key = cut_planes(parts, axes, yaw, places, low, high)
+    return page("Cross sections", notes, in_rows([(key, "Cut planes"), *tiles], 4)), f"{args.out}: {said}", True
 
 
 if __name__ == "__main__":
     ap = command(__doc__)
     way = ap.add_mutually_exclusive_group()
-    way.add_argument("--across", choices=FACING, default="y", help="cut across this axis. y gives level cuts")
+    way.add_argument("--across", choices=FACING, help="cut across this axis. y gives level cuts. Leave out for the model's longest")
     way.add_argument("--facing", type=float, nargs=2, metavar=("YAW", "ELEVATION"), help="cut at an angle, facing this way")
     ap.add_argument("--at", type=float, nargs="+", metavar="METRES", help="where to cut, along that direction")
     ap.add_argument("--count", type=int, default=7, choices=range(1, 24), metavar="1-23", help="how many cuts when --at is left out")
+    close_up(ap)
     run(cross_sections, ap)
