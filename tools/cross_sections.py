@@ -54,7 +54,7 @@ def cut(part, axes, at):
 
 
 def filled(lines, w, h):
-    """Which pixels are inside. A row the outline never closes on stays empty."""
+    """Which pixels are inside a closed outline."""
     turns = np.zeros((h, w + 1), int)
     (x0, y0), (x1, y1) = lines[:, 0].T, lines[:, 1].T
     first, last = np.ceil(np.minimum(y0, y1) - 0.5).astype(int), np.ceil(np.maximum(y0, y1) - 0.5).astype(int)
@@ -63,15 +63,22 @@ def filled(lines, w, h):
     x = x0[i] + (row + 0.5 - y0[i]) / (y1[i] - y0[i]) * (x1[i] - x0[i])
     keep = (row >= 0) & (row < h)
     np.add.at(turns, (row[keep], np.clip(np.ceil(x[keep] - 0.5), 0, w).astype(int)), np.where(y1 > y0, 1, -1)[i][keep])
-    closed = turns.sum(1) == 0
-    return (np.cumsum(turns, 1)[:, :w] != 0) & closed[:, None]
+    return np.cumsum(turns, 1)[:, :w] != 0
 
 
-def loose_ends(lines):
-    """Where the outline stops. A closed surface has none."""
+def openings(lines):
+    """The shortest lines that close the outline, each from where it stops to where it goes on. A closed surface needs none."""
     ends, which = np.unique(lines.reshape(-1, 2) @ [1, 1j], return_inverse=True)
-    ends = ends[np.bincount(which, np.tile([1, -1], len(lines)), len(ends)) != 0]
-    return np.column_stack([ends.real, ends.imag])
+    more = np.bincount(which, np.tile([1, -1], len(lines)), len(ends)).astype(int)
+    stops, starts, found = np.repeat(ends, np.maximum(-more, 0)), np.repeat(ends, np.maximum(more, 0)), [np.empty((0, 2))]
+    while len(stops):
+        far = np.abs(stops[:, None] - starts)
+        i, j = np.arange(len(stops)), far.argmin(1)
+        both = far.argmin(0)[j] == i  # each is the nearest to the other
+        found.append(np.stack([stops[both], starts[j[both]]], 1))
+        stops, starts = stops[~both], np.delete(starts, j[both])
+    found = np.concatenate(found)
+    return np.stack([found.real, found.imag], 2)
 
 
 def apart(places, gap, end):
@@ -153,9 +160,9 @@ def cross_sections(args, parts):
             pen.line([(x, 0), (x, big)], "#e6e8ea", 2)
             pen.line([(0, y), (big, y)], "#e6e8ea", 2)
         cuts = [cut(p, axes, at) for p in parts]
-        loose = np.concatenate([loose_ends(lines) for lines in cuts])
-        cuts = [pixels(lines) for lines in cuts]
-        insides = [filled(lines, big, big) for lines in cuts]
+        gaps = [openings(lines) for lines in cuts]
+        cuts, loose = [pixels(lines) for lines in cuts], pixels(np.concatenate(gaps))
+        insides = [filled(np.concatenate([lines, pixels(gap)]), big, big) for lines, gap in zip(cuts, gaps)]
         for color, inside in zip(paint, insides):
             tile.paste(color, mask=Image.fromarray(inside * np.uint8(110)))
         shared = np.sum(insides, 0) > 1
@@ -167,9 +174,10 @@ def cross_sections(args, parts):
         tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
         if len(loose):
             opened += 1
-            rings = pixels(loose) / 2
-            mark(tile, rings)
-            ringed |= ((rings >= 0) & (rings <= SIZE)).all(1).any()
+            rings = np.linspace(loose[:, 0], loose[:, 1], 20) / 2
+            for ring in rings.transpose(1, 0, 2):
+                mark(tile, ring)
+            ringed |= ((rings >= 0) & (rings <= SIZE)).all(2).any()
         tiles.append((tile, (f"{number}.  {name}, open", TROUBLE) if len(loose) else f"{number}.  {name}"))
 
     way = f"facing {angle(yaw, elevation)}" if args.facing else f"across {across}"

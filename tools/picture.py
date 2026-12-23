@@ -7,6 +7,7 @@ import argparse
 import sys
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -130,6 +131,19 @@ def draw(parts, camera, size, crop=None):
     return picture.resize((round(w / SMOOTH), round(h / SMOOTH)), Image.Resampling.BOX)
 
 
+def closeness(parts, camera, size, area, shape):
+    """How near the model is at every pixel of an area, in pixels of that area. -inf where there is none."""
+    zoom = shape[0] / (area[2] - area[0])
+    unit = size[1] / camera.height * zoom * (camera.height / 2 / np.tan(np.radians(camera.fov) / 2) if camera.fov else 1)
+    nearest = np.full(shape[0] * shape[1], -np.inf)
+    for part in parts:
+        xyz = camera.project(part.points, size)
+        xyz[:, :2] = (xyz[:, :2] - area[:2]) * zoom
+        for f, pixel, weight in fragments(xyz[:, :2], part.faces, shape):
+            np.maximum.at(nearest, pixel, (weight * xyz[part.faces[f], 2]).sum(1) * unit)
+    return nearest.reshape(shape[::-1])
+
+
 def shade(n):
     """One soft light over the viewer's left shoulder, so the same form always reads the same."""
     light = np.clip(n @ (LIGHT / np.linalg.norm(LIGHT)) * 0.5 + 0.5, 0, 1) ** 1.6
@@ -162,11 +176,16 @@ def solid(picture):
     return paper
 
 
-def mark(picture, spots, color=TROUBLE):
-    """Put a ring around every spot. Spots close together share one."""
+def mark(picture, spots, color=TROUBLE, dashed=False):
+    """Draw one ring around all these spots, just large enough to hold them."""
+    turn = np.linspace(0, 2 * np.pi, 49)
+    way = np.stack([np.cos(turn), np.sin(turn)])
+    ring = spots[(spots[:, :2] @ way).argmax(0), :2].T + 7 * way
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ring), axis=0))]
+    steps = np.linspace(0, along[-1], 2 * round(along[-1] / 8) + 1)
     pen = ImageDraw.Draw(picture)
-    for x, y in spots[np.unique(spots[:, :2] // 6, axis=0, return_index=True)[1], :2]:
-        pen.ellipse([x - 5, y - 5, x + 5, y + 5], outline=color, width=2)
+    for a, b in list(pairwise(zip(*(np.interp(steps, along, x) for x in ring))))[::1 + dashed]:
+        pen.line([*a, *b], color, 3)
 
 
 @lru_cache(None)

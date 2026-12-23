@@ -50,7 +50,7 @@ them. Everything else is hard, with exact flat faces and crisp joins. Soft shape
 
   blend     How wide the melted join is. Leave it out for a crease; below about 3 grains the join looks
             ragged. It also softens soft cuts, and cannot reach across a hard shape, so list soft
-            shapes first. A gap narrower than half of it closes, and a wall that thin melts away. To keep a
+            shapes first. A gap narrower than half of it closes, and a film that thin melts away. To keep a
             tail off a leg, make only the end that joins with a wide blend, and the rest as another limb with
             a small one.
   square    0 (default) is fully round and 1 is nearly a box. For limbs and balls.
@@ -95,8 +95,8 @@ EDGES = [(a, b) for a in range(8) for b in range(a, 8) if np.abs(CORNERS[a] - CO
 
 # Reading the source
 
-def load(path):
-    """The parts in a source file: {name: (grain, shapes)}, in meters."""
+def load(path, only=()):
+    """The parts in a source file: {name: (grain, shapes)}, in meters. `only` keeps the parts with those names, and never reads the rest."""
     try:
         source = json.loads(path.read_text("utf-8-sig"), object_pairs_hook=once)
     except (OSError, UnicodeDecodeError) as e:
@@ -106,11 +106,13 @@ def load(path):
     if not isinstance(source, dict) or not isinstance(source.get("parts"), dict) or not source["parts"]:
         raise Unreadable('The source needs "parts", with at least one named part holding a list of shapes.')
     known("The source", source, ["unit", "grain", "parts"])
+    known_parts(only, source["parts"])
     unit, grains, parts = numbers('"unit"', source.get("unit", 1), above=0), source.get("grain"), {}
     if not isinstance(grains, dict):
         grains = {} if grains is None else dict.fromkeys(source["parts"], grains)
     known('"grain"', grains, source["parts"])
-    for part, shapes in source["parts"].items():
+    for part in [name for name in source["parts"] if not only or name in only]:
+        shapes = source["parts"][part]
         if not isinstance(shapes, list) or not shapes:
             raise Unreadable(f"{part} needs a list of one or more shapes. Add a shape or remove the part.")
         grain = numbers(f'{part}: "grain"', grains[part], above=0) if part in grains else None
@@ -310,11 +312,14 @@ def melt(shapes, grain, within, thin):
         after = np.minimum(a, b) - (np.maximum(s["blend"] - np.abs(a - b), 0) ** 2 / (4 * s["blend"]) if s["blend"] else 0)
         # A cut that touches the clay brings some point just inside it closer to the surface, or out.
         if s["cut"] and not ((a > 0) & (after < np.minimum(a, grain) - grain * 1e-3)).any():
+            sound(thin, len)
             raise Unreadable(MISSES.format(s["where"]))
         if s["cut"]:
-            thin[s["where"], s["blend"]] = first + walls(-level, d, s["blend"], grain)
+            at, meant = walls(-level, d, s["blend"], grain)
+            thin |= {(s["where"], s["blend"], yes): first + at[meant == yes] for yes in (True, False)}
         level[near] = side * after
         if s["cut"] and not (level < 0).any():
+            sound(thin, len)
             raise Unreadable(f"{s['where']} cuts away everything above it. Make it smaller or move it.")
     return skin(level, first, grain)
 
@@ -322,15 +327,29 @@ def melt(shapes, grain, within, thin):
 def walls(inside, beyond, blend, grain):
     """The points in the middle of every wall a cut leaves too thin for the grain, given how far each point is inside the clay and beyond the cut.
 
-    Clay that thins out quickly toward an edge is not a wall.
+    Also says which of them only the blend made too thin. Clay that thins out quickly toward an edge is not a wall.
     """
     thick, broken = inside + beyond, WALL * grain
-    # Up to half the blend melts away. Twice the blend times the rest is the square of what is left.
-    least, most = blend / 2, broken if broken > blend else (blend + broken ** 2 / blend) / 2
+    # Up to half the blend melts away, which is fine for a film but not for a wall of full size.
+    # Twice the blend times the rest is the square of what is left.
+    least, most = min(blend / 2, THIN * grain), broken if broken > blend else (blend + broken ** 2 / blend) / 2
     at = np.argwhere((thick > least) & (thick < most) & (np.abs(inside - beyond) < 1.1 * grain))  # a wall right between two points is one from both
     here, steps = thick[tuple(at.T)], np.eye(3, dtype=int)
     slope = [np.minimum(*(np.abs(thick[tuple((at + side * step).T)] - here) for side in (1, -1))) for step in steps]
-    return at[np.linalg.norm(slope, axis=0) < (most - least) / EDGE]
+    wall = np.linalg.norm(slope, axis=0) < (most - least) / EDGE
+    return at[wall], here[wall] >= broken
+
+
+def sound(thin, count):
+    """Refuse the first wall in `thin` that would break up or melt away, if any are left."""
+    for (where, blend, meant), left in thin.items():
+        if count(left):
+            if meant:
+                raise Unreadable(f'{where} leaves a wall too thin for its "blend", so the wall would break up or melt away. '
+                                 'Lower "blend" or make the wall thicker.')
+            fix = 'remove "blend" and place' if blend else "move"
+            raise Unreadable(f"{where} leaves a wall too thin for the grain and would break up. "
+                             f"Make the cut smaller, lower the grain, or {fix} it below every shape with \"blend\".")
 
 
 def corners(grid, flat=None):
@@ -467,6 +486,7 @@ def build(shapes, grain):
             made = body([{**group[0], "cut": False}], grain, clay.bounding_box(), spots)
             shared = clay ^ made
             if not shared.volume() > 1e-7 * shared.surface_area():  # thinner than what is rounded away
+                sound(thin, Manifold.num_tri)
                 raise Unreadable(MISSES.format(group[0]["where"]))
             clay -= made
             if clay.is_empty():
@@ -476,11 +496,7 @@ def build(shapes, grain):
             clay += made
         # A wall counts until a later shape covers it or cuts it away.
         thin = {wall: left - made for wall, left in thin.items()} | {wall: specks(at * grain, grain / 100) for wall, at in spots.items()}
-    for (where, blend), left in thin.items():
-        if not left.is_empty():
-            fix = 'remove "blend" and place' if blend else "move"
-            raise Unreadable(f"{where} leaves a wall too thin for the grain and would break up. "
-                             f"Make the cut smaller, lower the grain, or {fix} it below every shape with \"blend\".")
+    sound(thin, Manifold.num_tri)
     # Joins and cuts leave slivers, and saving in the file's 32-bit numbers would fold them, so points a few steps apart become one.
     # Very rarely that folds a face too. Then try a longer distance, and then none.
     step = float(np.spacing(np.float32(np.abs(clay.bounding_box()).max())))
@@ -523,9 +539,7 @@ def build_clay(source, out, only=()):
     start = time.perf_counter()
     if out.suffix.lower() != ".glb":
         raise Unreadable("Name the model something.glb.")
-    parts = load(source)
-    known_parts(only, parts)
-    parts = {name: build(shapes, grain) for name, (grain, shapes) in parts.items() if not only or name in only}
+    parts = {name: build(shapes, grain) for name, (grain, shapes) in load(source, only).items()}
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(pack(parts))

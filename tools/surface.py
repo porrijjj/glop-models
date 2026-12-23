@@ -9,7 +9,7 @@ SKEW = np.linalg.qr([[0.71, 0.33, 0.19], [-0.24, 0.83, 0.41], [0.13, -0.47, 0.92
 
 
 def surface(part):
-    """Trouble spots on one part as {what: points in space}, and how many shapes it has."""
+    """Trouble spots on one part as {what: points in space, or both ends of each edge}, and how many shapes it has."""
     points, faces = part.welded
     unit = facing(points, faces)
     size = np.linalg.norm(unit, axis=1)
@@ -54,9 +54,9 @@ def surface(part):
     past = places + 10 * exact * unit[j]
     inside_out = [s for s in np.flatnonzero(volume < 0) if not hollows(s, points[faces], shape, past[(shape[i] == s) & ~own])]
 
-    middle = points[edges].mean(1)
-    return {"open edge": middle[count == 1], "edge shared by 3+ faces": middle[uneven & (count > 2)],
-            "flipped-face edge": middle[uneven & (count == 2)], "folded edge": middle[edge[pairs[folded, 0]]],
+    ends = points[edges]
+    return {"open edge": ends[count == 1], "edge shared by 3+ faces": ends[uneven & (count > 2)],
+            "flipped-face edge": ends[uneven & (count == 2)], "folded edge": ends[edge[pairs[folded, 0]]],
             "crossing face": places[own][crossed],
             "inside-out shape": np.array([points[faces[shape == s]].mean((0, 1)) for s in inside_out]).reshape(-1, 3)}, len(np.unique(shape))
 

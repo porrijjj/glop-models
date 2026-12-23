@@ -260,7 +260,8 @@ def reference_overlay(args, parts):
     if args.spot:
         want, places = np.split(np.array(args.spot), [2], 1)
         for picture, spots in zip(pictures, (want, camera.project(places, reference.size)[:, :2], want)):
-            mark(picture, (spots - area[:2]) * over.height / (area[3] - area[1]), SPOT)
+            for spot in (spots - area[:2]) * over.height / (area[3] - area[1]):
+                mark(picture, spot[None], SPOT)
     sheet = page("Reference overlay", [*notes, view(args)], [list(zip(pictures, ("Reference", "Model", "Model over reference")))])
     return sheet, f"{args.out}: {' '.join(notes)}", True
 
