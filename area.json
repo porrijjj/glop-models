@@ -6,8 +6,8 @@
     {
       "id": "reference",
       "name": "Reference",
-      "goal": "Use Downloaded construction as the primary evidence. Preserve valid inputs. For observed form use real photos only. Research real analogues for anatomy, mechanisms and motion.",
-      "done": "Generate only for an entirely fictional focus or zero obtainable sources after a real search. A missing angle or imperfect photo never qualifies. No generation for photo-only work. Exclude model templates. Test simple geometric constraints with complementary photos. Otherwise verify three sectors including a reserved angle."
+      "goal": "Gather images showing the asset from enough sides to shape it, plus close views of each part that looks or moves differently. Any source works, including photos, drawings, existing models or generated images.",
+      "done": "Images show the form from well-separated sides and show every distinct part clearly enough to model from. They agree on one design, and any conflict says which image to follow. Every image lists its source and marks whether it was generated. Anything unseen across the images is written down as a guess."
     },
     {
       "id": "blockout",
@@ -53,6 +53,16 @@
     }
   ],
   "validations": [
+    {
+      "id": "references-agree",
+      "name": "References fit and agree",
+      "proves": "The reviewer confirms the reference images make sense for the subject and agree with each other across views. When any image is generated or edited, the reviewer traces off-center or one-sided features across views to confirm they stay on the correct side, and compares generated images of a real subject against real photos.",
+      "stages": [
+        "reference"
+      ],
+      "required": true,
+      "evidence": true
+    },
     {
       "id": "looks-like-reference",
       "name": "Looks like the reference",
