@@ -54,9 +54,9 @@
   ],
   "validations": [
     {
-      "id": "matches-reference",
-      "name": "Matches reference views",
-      "proves": "The outline and proportions match the reference across every main view, including front, side and back.",
+      "id": "looks-like-reference",
+      "name": "Looks like the reference",
+      "proves": "The reviewer confirms the outline and proportions look like the reference across every main view.",
       "stages": [
         "blockout"
       ],
@@ -66,7 +66,7 @@
     {
       "id": "holds-through-turn",
       "name": "Holds volume through turn",
-      "proves": "The volume stays accurate all the way around, from a raised angle, and from an angle the reviewer chooses after handoff.",
+      "proves": "The reviewer confirms the volume reads right all around, from a raised angle, and from an angle chosen after handoff.",
       "stages": [
         "blockout"
       ],

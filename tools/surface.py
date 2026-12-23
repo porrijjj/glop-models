@@ -43,12 +43,19 @@ def surface(part):
     volume = np.bincount(shape, (a * np.cross(b, c)).sum(1), len(faces))
     volume[np.abs(volume) <= exact * np.bincount(shape, size, len(faces))] = 0
     volume[shape[loose // 3]] = 0
-    inside_out = [s for s in np.flatnonzero(volume < 0) if not hollows(s, points[faces], shape, volume)]
+
+    # Different shapes may cross, but a hollow must still have clay around it just past every face it goes through.
+    negative = volume[shape] < 0
+    i, j, places = crossings(points[faces], unit, (np.where(negative, 0, shape), np.where(negative, len(faces), shape)), exact)
+    own = shape[i] == shape[j]
+    crossed = np.unique(i[own], return_index=True)[1]
+    past = places + 10 * exact * unit[j]
+    inside_out = [s for s in np.flatnonzero(volume < 0) if not hollows(s, points[faces], shape, past[(shape[i] == s) & ~own])]
 
     middle = points[edges].mean(1)
     return {"open edge": middle[count == 1], "edge shared by 3+ faces": middle[uneven & (count > 2)],
             "flipped-face edge": middle[uneven & (count == 2)], "folded edge": middle[edge[pairs[folded, 0]]],
-            "crossing face": crossings(points[faces], unit, shape, exact),
+            "crossing face": places[own][crossed],
             "inside-out shape": np.array([points[faces[shape == s]].mean((0, 1)) for s in inside_out]).reshape(-1, 3)}, len(np.unique(shape))
 
 
@@ -91,16 +98,14 @@ def joined(count, pairs):
             group = group[group]
 
 
-def hollows(number, corners, shape, volume):
-    """Whether a shape lies inside solid parts of the others."""
+def hollows(number, corners, shape, past):
+    """Whether a shape lies inside solid parts of the others: its outermost corners, and the places just past what it goes through."""
     own = corners[shape == number].reshape(-1, 3)
-    solid = corners[(volume > 0)[shape]].reshape(-1, 3)
-    if not len(solid) or (own.min(0) < solid.min(0)).any() or (own.max(0) > solid.max(0)).any():
-        return False
     others = corners[shape != number] @ SKEW
-    for point in own[np.r_[own.argmin(0), own.argmax(0)]] @ SKEW:
+    low, high = others[..., :2].min(1), others[..., :2].max(1)
+    for point in np.r_[own[np.r_[own.argmin(0), own.argmax(0)]], past] @ SKEW:
         # Count the ways out and in along a ray.
-        near = others[((others[..., :2].min(1) <= point[:2]) & (others[..., :2].max(1) >= point[:2])).all(1)] - point
+        near = others[((low <= point[:2]) & (high >= point[:2])).all(1)] - point
         x, y, z = near.transpose(2, 0, 1)
         turn = np.roll(x, -1, 1) * np.roll(y, -2, 1) - np.roll(y, -1, 1) * np.roll(x, -2, 1)
         hit = ((turn > 0).all(1) | (turn < 0).all(1)) & ((turn * z).sum(1) * turn.sum(1) > 0)
@@ -109,8 +114,11 @@ def hollows(number, corners, shape, volume):
     return True
 
 
-def crossings(corners, unit, shape, exact):
-    """One point for every face that passes through another face of its own shape."""
+def crossings(corners, unit, reach, exact):
+    """Every two faces that pass through each other, both ways around, and the middle of the line they share.
+
+    `reach` is the first and last shape each face is compared with.
+    """
     def heights(a, b):
         """How far the corners of faces a are above faces b."""
         return np.einsum("ijk,ik->ij", corners[a] - corners[b, :1], unit[b])
@@ -118,27 +126,30 @@ def crossings(corners, unit, shape, exact):
     def through(a, b):
         h = heights(a, b)
         return (h.max(1) > exact) & (h.min(1) < -exact)
+
+    def ends(a, b):
+        """The two points where the sides of faces a go through the planes of faces b."""
+        h = heights(a, b)
+        row, side = np.nonzero((h > 0) != (np.roll(h, -1, 1) > 0))
+        start, end, h, after = corners[a[row], side], corners[a[row], side - 2], h[row, side], h[row, side - 2]
+        return (start + (end - start) * (h / (h - after))[:, None]).reshape(-1, 2, 3)
     found = []
-    for i, j in overlapping(*(np.column_stack([f(corners, axis=1), shape]) for f in (np.min, np.max))):
+    for i, j in overlapping(*(np.column_stack(box) for box in zip((corners.min(1), corners.max(1)), reach))):
         keep = through(i, j)
         i, j = i[keep], j[keep]
         keep = through(j, i)
         found.append((i[keep], j[keep]))
     i, j = np.concatenate(found, 1)
 
-    # Faces cross where a side of one goes through the inside of the other. Touching is not crossing.
-    a, b = np.r_[i, j], np.r_[j, i]
-    h = heights(a, b)
-    after = np.roll(h, -1, 1)
-    row, side = np.nonzero((np.minimum(h, after) < -exact) & (np.maximum(h, after) > exact))
-    a, b, h, after = a[row], b[row], h[row, side], after[row, side]
-    start = corners[a, side]
-    point = start + (corners[a, (side + 1) % 3] - start) * (h / (h - after))[:, None]
-    run = np.roll(corners[b], -1, 1) - corners[b]
-    inward = np.cross(unit[b][:, None], run / np.maximum(np.linalg.norm(run, axis=2), 1e-300)[..., None])
-    inside = ((inward * (point[:, None] - corners[b])).sum(2) > exact).all(1)
-    _, first = np.unique(np.r_[a[inside], b[inside]], return_index=True)
-    return np.r_[point[inside], point[inside]][first]
+    # Each face covers a stretch of the line where both planes meet. The faces cross where the stretches overlap. Touching is not crossing.
+    line = np.cross(unit[i], unit[j])
+    line /= np.linalg.norm(line, axis=1)[:, None]
+    a = ends(i, j)
+    first, second = (np.sort(((e - a[:, :1]) * line[:, None]).sum(2)) for e in (a, ends(j, i)))
+    low, high = np.maximum(first[:, 0], second[:, 0]), np.minimum(first[:, 1], second[:, 1])
+    places = a[:, 0] + line * ((low + high) / 2)[:, None]
+    keep = high - low > 4 * exact
+    return np.r_[i[keep], j[keep]], np.r_[j[keep], i[keep]], np.r_[places[keep], places[keep]]
 
 
 def overlapping(low, high):
