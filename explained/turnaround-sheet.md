@@ -1,4 +1,4 @@
-This sheet lines up the clay from every side, above and below, all at the exact same size, like walking in a full circle around a statue. Solid black outlines sit along the bottom so the outer shape reads without lighting distractions.
+Reading a turnaround sheet is like walking in a full circle around a statue without changing how close you stand. The solid black outlines along the bottom strip away lighting so the outer shape stands on its own.
 
 ![A full turnaround sheet shows the penguin from all around, raised angles, top and bottom, with solid black outlines underneath.](turnaround-penguin.png)
 

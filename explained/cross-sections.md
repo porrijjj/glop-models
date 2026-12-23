@@ -1,4 +1,4 @@
-This tool slices straight through the clay like cutting a loaf of bread and lays every slice out side by side at one scale. Each part gets its own color so you can inspect places no outside camera can see.
+This tool cuts through the clay like slicing a loaf of bread, opening up tight spaces that no outside camera can see.
 
 ![The guide on the left marks each slice line, and the numbered cuts show the blue body and orange scarf on one shared grid.](sections-penguin.png)
 

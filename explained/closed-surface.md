@@ -1,4 +1,4 @@
-Every shape in the clay should be sealed tight like a balloon with no leaks, so water could sit inside it without spilling out. Even thin flat parts like a scarf tail need real thickness with a front, a back and closed edges.
+Picture each shape as a balloon sealed tight with no leaks, so water could sit inside it without spilling out. Even a thin flat scarf tail needs real thickness with a front, a back and closed edges.
 
 ![The left penguin is sealed all around, while the right one has a belly hole, a flipped cheek patch in red and a paper-thin scarf tail.](closed-good-and-broken.png)
 

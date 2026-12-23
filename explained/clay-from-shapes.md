@@ -1,4 +1,4 @@
-This tool turns a short list of simple shapes into smooth, closed clay, like pressing clay balls and rolls together until they melt into a toy. It is one way to make a Blockout, never the only one.
+Think of pressing soft clay balls and rolls together until they melt into a toy, with crisp shapes alongside them where sharp edges belong. It is one way to shape a Blockout, never the only one.
 
 ![Simple soft balls and curved limbs blend into the finished penguin clay.](clay-shapes-to-penguin.png)
 

@@ -1,4 +1,4 @@
-A Blockout uses one flat, matte gray clay with no paint, shine or texture. Taking color away lets everyone focus purely on shape and proportion.
+Taking color, shine and texture away lets everyone focus purely on shape and proportion. Think of a statue carved from one lump of matte gray clay.
 
 ![The left penguin shows pure form in matte gray clay, while paint and shine on the right one distract from the shape.](clay-plain-and-painted.png)
 

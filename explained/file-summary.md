@@ -1,4 +1,4 @@
-This page reads the clay file like a quick health summary before handoff, listing its dimensions, parts, triangle count, surface closure and clay material. Whenever something is wrong, the trouble lines turn red and a red ring marks each surface fault on the clay: solid when it faces you, and dashed when it hides behind the surface.
+This tool gives the clay file a quick health summary before handoff. Whenever something is wrong, the trouble lines turn red and a red ring marks each surface fault on the clay: solid when it faces you, and dashed when it hides behind the surface.
 
 ![A clean summary confirms closed surfaces and plain clay across four angled views.](summary-clean.png)
 
