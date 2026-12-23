@@ -84,7 +84,8 @@ FACING = {"front": np.eye(3), "left": np.eye(3)[[2, 1, 0]], "top": np.eye(3)[[0,
 CLAY = {"name": "Clay", "pbrMetallicRoughness": {"baseColorFactor": [0.6, 0.6, 0.6, 1], "metallicFactor": 0, "roughnessFactor": 0.9}}
 THIN = 3                # grains. Anything thinner can fall between the points and break up
 WALL = 2                # grains. The same for a wall that a cut leaves
-EDGE = 6                # grains. Clay may be thinner than that this close to an edge
+STEADY = 1 / 3          # of the distance moved along a wall. Its thickness changes less than that, and faster toward an edge
+EDGE = 6                # grains. An edge may be too thin for the grain this far in
 MOST = 60_000_000       # points in one part, to limit memory
 FAR = 1e6               # no clay anywhere near
 ARC = 24                # flat sides around a full circle of a rounded edge
@@ -327,7 +328,7 @@ def melt(shapes, grain, within, thin):
 def walls(inside, beyond, blend, grain):
     """The points in the middle of every wall a cut leaves too thin for the grain, given how far each point is inside the clay and beyond the cut.
 
-    Also says which of them only the blend made too thin. Clay that thins out quickly toward an edge is not a wall.
+    Also says which of them only the blend made too thin. A wall stays about as thick as you move along it. The rim of a dent gets thicker right away.
     """
     thick, broken = inside + beyond, WALL * grain
     # Up to half the blend melts away, which is fine for a film but not for a wall of full size.
@@ -336,7 +337,7 @@ def walls(inside, beyond, blend, grain):
     at = np.argwhere((thick > least) & (thick < most) & (np.abs(inside - beyond) < 1.1 * grain))  # a wall right between two points is one from both
     here, steps = thick[tuple(at.T)], np.eye(3, dtype=int)
     slope = [np.minimum(*(np.abs(thick[tuple((at + side * step).T)] - here) for side in (1, -1))) for step in steps]
-    wall = np.linalg.norm(slope, axis=0) < (most - least) / EDGE
+    wall = np.linalg.norm(slope, axis=0) < min(STEADY * grain, (most - least) / EDGE)  # over one grain
     return at[wall], here[wall] >= broken
 
 
