@@ -2,7 +2,7 @@
 
 A skill for making and changing 3D game assets.
 
-**Not ready to use yet.** The stages are in place. The instructions, tools and validation are still to come.
+**Not ready to use yet.** The stages, Blockout validations and Blockout review tools are in place. Modeling tools and workflow instructions are still to come.
 
 ## Install
 
@@ -13,7 +13,8 @@ GitHub's own source code downloads leave out [glop-core](https://github.com/porr
 ## What's inside
 
 - `SKILL.md` is where the agent starts.
-- `area.json` lists the stages and tools.
+- `area.json` lists the stages, validations and tools.
+- `tools/` holds the tools. They need Python 3.12 and `pip install -r tools/requirements.txt`.
 - `core/` is glop-core, pinned to an exact version.
 
 ## License

@@ -13,7 +13,7 @@
       "id": "blockout",
       "name": "Blockout",
       "goal": "Match the silhouette and distribution of volume through the turn.",
-      "done": "Match the silhouette and distribution of volume through the turn for every subsection, part and assembly. Keep defining curves and peaks at any scale. Preserve neighbors, joins, contacts and clearance as constraints. Use one neutral clay with no color, textures, decoration or carved details."
+      "done": "Silhouette and volume distribution match the reference through the turn for every part and the whole assembly, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail."
     },
     {
       "id": "refine",
@@ -52,8 +52,96 @@
       "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches."
     }
   ],
-  "validations": [],
-  "tools": [],
+  "validations": [
+    {
+      "id": "matches-reference",
+      "name": "Matches reference views",
+      "proves": "The outline and proportions match the reference across every main view, including front, side and back.",
+      "stages": [
+        "blockout"
+      ],
+      "required": true,
+      "evidence": true
+    },
+    {
+      "id": "holds-through-turn",
+      "name": "Holds volume through turn",
+      "proves": "The volume stays accurate all the way around, from a raised angle, and from an angle the reviewer chooses after handoff.",
+      "stages": [
+        "blockout"
+      ],
+      "required": true,
+      "evidence": true
+    },
+    {
+      "id": "closed-surface",
+      "name": "Closed surface",
+      "proves": "Every shape is a closed surface, including thin sheets, with no holes, folded faces or flipped faces.",
+      "stages": [
+        "blockout"
+      ],
+      "required": true,
+      "evidence": true
+    },
+    {
+      "id": "plain-clay",
+      "name": "Plain clay",
+      "proves": "The entire model uses one neutral, opaque clay material with no textures or painted color.",
+      "stages": [
+        "blockout"
+      ],
+      "required": true,
+      "evidence": true
+    },
+    {
+      "id": "fits-neighbors",
+      "name": "Fits neighboring parts",
+      "proves": "Contacts and gaps where parts meet match the reference. Applies only to assets with multiple parts.",
+      "stages": [
+        "blockout"
+      ],
+      "required": false,
+      "evidence": true
+    }
+  ],
+  "tools": [
+    {
+      "id": "turnaround-sheet",
+      "name": "Turnaround sheet",
+      "use": "Renders the model from all sides, top, bottom and any added angle at one scale, with solid silhouettes beneath and flipped faces marked in red. Use it to inspect overall volume, symmetry and face direction.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/turnaround_sheet.py MODEL.glb --angle YAW ELEVATION --out turnaround.png"
+    },
+    {
+      "id": "reference-overlay",
+      "name": "Reference overlay",
+      "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly without stretching and reporting width or height error. Use it to spot outline and proportion drift in each main view.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out front.png"
+    },
+    {
+      "id": "cross-sections",
+      "name": "Cross sections",
+      "use": "Slices through the model at chosen planes and draws each cut at one scale with one color per part. Use it to inspect wall thickness, hidden overlaps and gaps between neighboring parts.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/cross_sections.py MODEL.glb --out sections.png"
+    },
+    {
+      "id": "file-summary",
+      "name": "File summary",
+      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure and clay material, and marks problem spots in red on a render. Use it before handoff to confirm closed surfaces, plain clay and triangle count.",
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/file_summary.py MODEL.glb --out summary.png"
+    }
+  ],
   "approval": {
     "by": [
       "agent",

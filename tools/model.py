@@ -1,0 +1,140 @@
+"""Read a GLB file: its named parts in place, and what its materials use.
+
+Everything here follows glTF: metres, Y up, and the front of the model facing +Z.
+"""
+import json
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+KINDS = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+CAN_IGNORE = {"KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform"}
+
+
+class Unreadable(ValueError):
+    """The file cannot be used. The message says why."""
+
+
+@dataclass
+class Part:
+    """One node's surface, in world space."""
+    name: str
+    points: np.ndarray                             # (n, 3)
+    faces: np.ndarray                              # (m, 3) rows of points
+    normals: np.ndarray                            # (m, 3, 3) one per face corner
+    materials: set = field(default_factory=set)    # glTF material numbers, None for the default
+    painted: bool = False                          # has vertex colors
+
+
+class File:
+    def __init__(self, path):
+        self.path = Path(path)
+        try:
+            data = self.path.read_bytes()
+        except OSError as e:
+            raise Unreadable(f"Could not read {self.path.name}: {e.strerror}") from None
+        try:
+            magic, _, length = struct.unpack_from("<4sII", data)
+            size, kind = struct.unpack_from("<I4s", data, 12)
+            if magic != b"glTF" or kind != b"JSON" or length != len(data):
+                raise ValueError
+            self.json = json.loads(data[20:20 + size])
+            self.bytes = data[28 + size:]
+        except (struct.error, ValueError):
+            raise Unreadable(f"{self.path.name} is not a complete GLB file") from None
+        needs = set(self.json.get("extensionsRequired", [])) - CAN_IGNORE
+        if needs:
+            raise Unreadable(f"{self.path.name} needs {', '.join(sorted(needs))}. Export it without compression.")
+        if any("uri" in b for b in self.json.get("buffers", [])):
+            raise Unreadable(f"{self.path.name} keeps its shape in another file. Export one GLB.")
+        try:
+            self.parts = list(self._parts())
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            raise e if isinstance(e, Unreadable) else Unreadable(f"{self.path.name} is damaged: {e!r}") from None
+        if not self.parts:
+            raise Unreadable(f"{self.path.name} has no surface in it")
+
+    def _values(self, number):
+        a = self.json["accessors"][number]
+        if "sparse" in a or "bufferView" not in a:
+            raise Unreadable(f"{self.path.name} stores its shape sparsely. Export it plainly.")
+        view, kind, width = self.json["bufferViews"][a["bufferView"]], np.dtype(KINDS[a["componentType"]]), WIDTH[a["type"]]
+        rows = np.ndarray((a["count"], width), kind, self.bytes, view.get("byteOffset", 0) + a.get("byteOffset", 0),
+                          (view.get("byteStride", width * kind.itemsize), kind.itemsize))
+        if a.get("normalized"):
+            return np.maximum(rows / np.iinfo(kind).max, -1.0)
+        return rows.astype(np.int64 if a["type"] == "SCALAR" and kind.kind in "iu" else float)
+
+    def _parts(self):
+        nodes = self.json.get("nodes", [])
+        scenes = self.json.get("scenes")
+        roots = scenes[self.json.get("scene", 0)].get("nodes", []) if scenes else range(len(nodes))
+        waiting, seen = [(n, np.eye(4)) for n in roots], set()
+        while waiting:
+            number, above = waiting.pop(0)
+            if number in seen:
+                raise Unreadable(f"{self.path.name} lists node {number} twice")
+            seen.add(number)
+            node = nodes[number]
+            place = above @ placement(node)
+            waiting += [(c, place) for c in node.get("children", [])]
+            if "mesh" in node:
+                yield self._part(node, self.json["meshes"][node["mesh"]], place)
+
+    def _part(self, node, mesh, place):
+        name = node.get("name") or mesh.get("name") or self.path.stem
+        part, points, faces, normals = Part(name, *[None] * 3), [], [], []
+        turn = np.linalg.inv(place[:3, :3]).T
+        for surface in mesh["primitives"]:
+            if surface.get("mode", 4) != 4:
+                raise Unreadable(f"{name} is not made of plain triangles")
+            has = surface["attributes"]
+            p = self._values(has["POSITION"])
+            f = (self._values(surface["indices"]).ravel() if "indices" in surface else np.arange(len(p))).reshape(-1, 3)
+            if not np.isfinite(p).all() or (len(f) and f.max() >= len(p)):
+                raise Unreadable(f"{name} has points that are not numbers or do not exist")
+            p = p @ place[:3, :3].T + place[:3, 3]
+            if np.linalg.det(place[:3, :3]) < 0:  # glTF turns the faces of a mirrored part around
+                f = f[:, ::-1]
+            normals.append((self._values(has["NORMAL"]) @ turn.T)[f] if "NORMAL" in has else np.repeat(facing(p, f)[:, None], 3, 1))
+            faces.append(f + sum(map(len, points)))
+            points.append(p)
+            part.materials.add(surface.get("material"))
+            part.painted |= any(a.startswith("COLOR_") for a in has)
+        part.points, part.faces, part.normals = map(np.concatenate, (points, faces, normals))
+        return part
+
+
+def placement(node):
+    if "matrix" in node:
+        return np.array(node["matrix"], float).reshape(4, 4).T
+    x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+    m = np.eye(4)
+    m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                          [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * node.get("scale", (1, 1, 1))
+    m[:3, 3] = node.get("translation", (0, 0, 0))
+    return m
+
+
+def facing(points, faces):
+    """The direction each face points. Its length is twice the area."""
+    a, b, c = points[faces].transpose(1, 0, 2)
+    return np.cross(b - a, c - a)
+
+
+def read(paths, only=()):
+    """Every part in the files, in order. `only` keeps the parts with those names."""
+    parts = [p for path in paths for p in File(path).parts]
+    missing = set(only) - {p.name for p in parts}
+    if missing:
+        raise Unreadable(f"No part named {', '.join(sorted(missing))}. Parts: {', '.join(p.name for p in parts)}")
+    return [p for p in parts if not only or p.name in only]
+
+
+def bounds(parts):
+    used = np.concatenate([p.points[np.unique(p.faces)] for p in parts])
+    return used.min(0), used.max(0)
