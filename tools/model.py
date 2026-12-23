@@ -5,6 +5,7 @@ Everything here follows glTF: metres, Y up, and the front of the model facing +Z
 import json
 import struct
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -25,8 +26,19 @@ class Part:
     points: np.ndarray                             # (n, 3)
     faces: np.ndarray                              # (m, 3) rows of points
     normals: np.ndarray                            # (m, 3, 3) one per face corner
-    materials: set = field(default_factory=set)    # glTF material numbers, None for the default
+    materials: list = field(default_factory=list)  # as written in the file, None for the default
     painted: bool = False                          # has vertex colors
+
+    @cached_property
+    def welded(self):
+        """The points with every place listed once, and the faces on them. Leaves out faces squeezed to a line, as at the tip of a ball."""
+        order = np.lexsort(self.points.T)
+        points = self.points[order]
+        new = np.r_[True, (points[1:] != points[:-1]).any(1)]
+        same = np.empty(len(points), int)
+        same[order] = np.cumsum(new) - 1
+        faces = same[self.faces]
+        return points[new], faces[(faces != np.roll(faces, 1, 1)).all(1)]
 
 
 class File:
@@ -35,7 +47,7 @@ class File:
         try:
             data = self.path.read_bytes()
         except OSError as e:
-            raise Unreadable(f"Could not read {self.path.name}: {e.strerror}") from None
+            raise Unreadable(f"Could not read {self.path.name}: {e.strerror}.") from None
         try:
             magic, _, length = struct.unpack_from("<4sII", data)
             size, kind = struct.unpack_from("<I4s", data, 12)
@@ -44,7 +56,7 @@ class File:
             self.json = json.loads(data[20:20 + size])
             self.bytes = data[28 + size:]
         except (struct.error, ValueError):
-            raise Unreadable(f"{self.path.name} is not a complete GLB file") from None
+            raise Unreadable(f"{self.path.name} is not a complete GLB file.") from None
         needs = set(self.json.get("extensionsRequired", [])) - CAN_IGNORE
         if needs:
             raise Unreadable(f"{self.path.name} needs {', '.join(sorted(needs))}. Export it without compression.")
@@ -53,9 +65,9 @@ class File:
         try:
             self.parts = list(self._parts())
         except (KeyError, IndexError, TypeError, ValueError) as e:
-            raise e if isinstance(e, Unreadable) else Unreadable(f"{self.path.name} is damaged: {e!r}") from None
+            raise e if isinstance(e, Unreadable) else Unreadable(f"{self.path.name} is damaged: {e!r}.") from None
         if not self.parts:
-            raise Unreadable(f"{self.path.name} has no surface in it")
+            raise Unreadable(f"{self.path.name} has no surface in it.")
 
     def _values(self, number):
         a = self.json["accessors"][number]
@@ -71,12 +83,13 @@ class File:
     def _parts(self):
         nodes = self.json.get("nodes", [])
         scenes = self.json.get("scenes")
-        roots = scenes[self.json.get("scene", 0)].get("nodes", []) if scenes else range(len(nodes))
+        below = {c for n in nodes for c in n.get("children", [])}
+        roots = scenes[self.json.get("scene", 0)].get("nodes", []) if scenes else [n for n in range(len(nodes)) if n not in below]
         waiting, seen = [(n, np.eye(4)) for n in roots], set()
         while waiting:
             number, above = waiting.pop(0)
             if number in seen:
-                raise Unreadable(f"{self.path.name} lists node {number} twice")
+                raise Unreadable(f"{self.path.name} lists node {number} twice.")
             seen.add(number)
             node = nodes[number]
             place = above @ placement(node)
@@ -85,24 +98,26 @@ class File:
                 yield self._part(node, self.json["meshes"][node["mesh"]], place)
 
     def _part(self, node, mesh, place):
-        name = node.get("name") or mesh.get("name") or self.path.stem
+        name = " ".join((node.get("name") or mesh.get("name") or self.path.stem).encode("utf-8", "replace").decode().split())
         part, points, faces, normals = Part(name, *[None] * 3), [], [], []
+        if not np.linalg.det(place[:3, :3]):
+            raise Unreadable(f"{name} is scaled to zero and has no volume.")
         turn = np.linalg.inv(place[:3, :3]).T
         for surface in mesh["primitives"]:
             if surface.get("mode", 4) != 4:
-                raise Unreadable(f"{name} is not made of plain triangles")
+                raise Unreadable(f"{name} is not made of plain triangles.")
             has = surface["attributes"]
             p = self._values(has["POSITION"])
             f = (self._values(surface["indices"]).ravel() if "indices" in surface else np.arange(len(p))).reshape(-1, 3)
             if not np.isfinite(p).all() or (len(f) and f.max() >= len(p)):
-                raise Unreadable(f"{name} has points that are not numbers or do not exist")
+                raise Unreadable(f"{name} has points that are not numbers or do not exist.")
             p = p @ place[:3, :3].T + place[:3, 3]
             if np.linalg.det(place[:3, :3]) < 0:  # glTF turns the faces of a mirrored part around
                 f = f[:, ::-1]
             normals.append((self._values(has["NORMAL"]) @ turn.T)[f] if "NORMAL" in has else np.repeat(facing(p, f)[:, None], 3, 1))
             faces.append(f + sum(map(len, points)))
             points.append(p)
-            part.materials.add(surface.get("material"))
+            part.materials.append(self.json["materials"][surface["material"]] if "material" in surface else None)
             part.painted |= any(a.startswith("COLOR_") for a in has)
         part.points, part.faces, part.normals = map(np.concatenate, (points, faces, normals))
         return part
@@ -131,7 +146,7 @@ def read(paths, only=()):
     parts = [p for path in paths for p in File(path).parts]
     missing = set(only) - {p.name for p in parts}
     if missing:
-        raise Unreadable(f"No part named {', '.join(sorted(missing))}. Parts: {', '.join(p.name for p in parts)}")
+        raise Unreadable(f"No part named {', '.join(sorted(missing))}. Parts: {', '.join(p.name for p in parts)}.")
     return [p for p in parts if not only or p.name in only]
 
 

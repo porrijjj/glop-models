@@ -4,7 +4,9 @@ Yaw 0 looks at the front. Yaw 90 looks at the model's own left side, 180 at its 
 Elevation is how far the camera is raised: 90 looks straight down.
 """
 import argparse
+import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +19,9 @@ CLAY = np.array([186, 180, 172.0])
 LIGHT = np.array([-0.45, 0.6, 0.66])
 SMOOTH = 2          # drawn this many times larger, then shrunk
 AT_ONCE = 2_000_000  # pixels worked on together, to limit memory
+# For letters the built-in font lacks. Each is looked for by name where the system keeps its fonts.
+FONTS = ["segoeui.ttf", "YuGothM.ttc", "malgun.ttf", "msyh.ttc", "Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "seguiemj.ttf",
+         "Arial Unicode.ttf", "NotoSansCJK-Regular.ttc", "DejaVuSans.ttf"]
 SIDES = {0: "Front", 45: "Front left", 90: "Left", 135: "Back left", 180: "Back", 225: "Back right", 270: "Right", 315: "Front right"}
 
 
@@ -26,7 +31,7 @@ class Camera:
     elevation: float = 0
     center: tuple = (0, 0, 0)  # the point in the middle of the picture
     height: float = 1          # metres from the picture's bottom to its top, at that point
-    roll: float = 0
+    roll: float = 0            # turns the picture clockwise
     fov: float = 0             # top to bottom, in degrees. 0 draws without perspective
 
     def axes(self):
@@ -141,7 +146,7 @@ def frame(parts, views, size, margin=1.08):
     points = np.concatenate([p.points[np.unique(p.faces)] for p in parts]) - center
     reach = np.max([np.abs(points @ Camera(*v).axes()[:, :2]).max(0) for v in views], axis=0) * 2 * margin
     if not reach.max() > 0:
-        raise Unreadable("The model has no size")
+        raise Unreadable("The model has no size.")
     reach = np.maximum(reach, reach.max() / 3)
     w, h = np.ceil(reach / reach.max() * size).astype(int)
     return [Camera(*v, tuple(center), reach.max() * h / size) for v in views], (int(w), int(h))
@@ -160,31 +165,76 @@ def solid(picture):
     return paper
 
 
-def font(size):
-    return ImageFont.load_default(size)
+def mark(picture, spots, color=TROUBLE):
+    """Put a ring around every spot. Spots close together share one."""
+    pen = ImageDraw.Draw(picture)
+    for x, y in spots[np.unique(spots[:, :2] // 6, axis=0, return_index=True)[1], :2]:
+        pen.ellipse([x - 5, y - 5, x + 5, y + 5], outline=color, width=2)
+
+
+@lru_cache(None)
+def font(size, text=""):
+    """The built-in font, or the first one on this computer that has every letter in the text."""
+    fonts = [ImageFont.load_default(size)]
+    for name in FONTS:
+        if not lacking(fonts[-1], text):
+            return fonts[-1]
+        try:
+            fonts.append(ImageFont.truetype(name, size))
+        except OSError:
+            continue
+    return min(fonts, key=lambda f: lacking(f, text))
+
+
+def lacking(kind, text):
+    """How many letters the font would draw as its empty box."""
+    def shape(letter):
+        mask = kind.getmask(letter)
+        return mask.size, bytes(mask)
+    box = shape("\U0010ffff")
+    return sum(shape(letter) == box for letter in set(text) if not letter.isspace())
+
+
+def wrapped(text, kind, wide):
+    """The text as lines that fit. A word that is too long is broken."""
+    lines = [""]
+    for word in text.split(" "):
+        longer = f"{lines[-1]} {word}" if lines[-1] else word
+        if kind.getlength(longer) <= wide:
+            lines[-1] = longer
+            continue
+        lines += [""] if lines[-1] else []
+        for letter in word:
+            if lines[-1] and kind.getlength(lines[-1] + letter) > wide:
+                lines.append("")
+            lines[-1] += letter
+    return lines
 
 
 def page(title, notes, rows):
-    """Rows of (picture, caption) under a title and lines of notes. A note is text, or (text, color)."""
+    """Rows of (picture, caption) under a title and lines of notes. A note or caption is text, or (text, color)."""
     gap, line = 14, 22
-    pen = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    notes = [n if isinstance(n, tuple) else (n, QUIET) for n in notes]
-    words = [(title, INK, 20), *[(n, c, 15) for n, c in notes]]
-    wide = max([sum(p.width + gap for p, _ in row) for row in rows] + [round(pen.textlength(t, font(s))) + gap for t, _, s in words]) + gap
+    rows = [[(p, *(c if isinstance(c, tuple) else (c, INK))) for p, c in row] for row in rows]
+    widths = [[max(p.width, round(font(14, text).getlength(text))) for p, text, _ in row] for row in rows]
+    wide = max(700, *[sum(w) + gap * (len(w) - 1) for w in widths])
+    words = [(title, INK, 20)]
+    for note in notes:
+        text, color = note if isinstance(note, tuple) else (note, QUIET)
+        words += [(piece, color, 15) for piece in wrapped(text, font(15, text), wide)]
     top = gap + 8 + line * len(words)
-    tall = top + sum(max(p.height for p, _ in row) + line + gap for row in rows)
-    sheet = Image.new("RGB", (wide, tall), PAPER)
+    tall = top + sum(max(p.height for p, *_ in row) + line + gap for row in rows)
+    sheet = Image.new("RGB", (wide + 2 * gap, tall), PAPER)
     pen = ImageDraw.Draw(sheet)
     for i, (text, color, size) in enumerate(words):
-        pen.text((gap, gap + i * line + (4 if i else 0)), text, color, font(size))
+        pen.text((gap, gap + 16 + i * line + (4 if i else 0)), text, color, font(size, text), "ls")
     y = top
-    for row in rows:
+    for row, across in zip(rows, widths):
         x = gap
-        for picture, caption in row:
-            pen.text((x, y), caption, INK, font(14))
+        for (picture, caption, color), width in zip(row, across):
+            pen.text((x, y + 14), caption, color, font(14, caption), "ls")
             sheet.paste(picture, (x, y + line))
-            x += picture.width + gap
-        y += max(p.height for p, _ in row) + line + gap
+            x += width + gap
+        y += max(p.height for p, *_ in row) + line + gap
     return sheet
 
 
@@ -192,8 +242,11 @@ def in_rows(things, count):
     return [things[i:i + count] for i in range(0, len(things), count)]
 
 
-def length(metres):
-    return f"{metres:.3g} m" if metres >= 1 else f"{metres * 100:.3g} cm" if metres >= 0.01 else f"{metres * 1000:.3g} mm"
+def length(metres, digits=3):
+    size = abs(metres)
+    value, unit = (metres, "m") if size >= 1 or not size else (metres * 100, "cm") if size >= 0.01 else (metres * 1000, "mm")
+    whole, _, rest = f"{float(f'{value:.{digits}g}'):,.9f}".partition(".")
+    return f"{whole}.{rest.rstrip('0')}".rstrip(".") + f" {unit}"
 
 
 def command(doc):
@@ -205,16 +258,41 @@ def command(doc):
     return ap
 
 
+def close_up(ap):
+    """The option to show a small area of the model."""
+    ap.add_argument("--around", type=float, nargs=4, metavar=("X", "Y", "Z", "HEIGHT"),
+                    help="show only the area around this point, this many metres tall")
+
+
+def close(parts, around):
+    """The point and height of a close-up, and how to say it."""
+    *point, tall = around
+    if not tall > 0:
+        raise Unreadable("Height after --around must be greater than zero.")
+    away = [np.abs(np.clip(point, p.points[p.faces].min(1), p.points[p.faces].max(1)) - point).max(1).min() for p in parts if len(p.faces)]
+    if not min(away) <= tall / 2:
+        raise Unreadable("No geometry found near that point.")
+    return tuple(point), tall, f"Close-up around {' '.join(f'{x:g}' for x in point)}. "
+
+
 def run(tool, ap):
     """Run a tool on its options. A problem with a file ends in one plain sentence."""
+    for stream in (sys.stdout, sys.stderr):  # Windows cannot pipe every name otherwise
+        stream.reconfigure(encoding="utf-8", errors="replace")
     args = ap.parse_args()
     try:
         if args.out.suffix.lower() != ".png":
-            raise Unreadable("Name the picture something.png")
+            raise Unreadable("Name the picture something.png.")
+        for path in [*args.models, *filter(None, [getattr(args, "reference", None)])]:
+            if path.exists() and args.out.exists() and path.samefile(args.out):
+                raise Unreadable(f"--out would overwrite {path.name}. Choose a different output path.")
         sheet, words, fine = tool(args, read(args.models, args.only))
+        try:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            sheet.save(args.out)
+        except OSError as e:
+            raise Unreadable(f"Could not save {args.out.name}: {e.strerror or e}.") from None
     except Unreadable as e:
         raise SystemExit(str(e)) from None
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(args.out)
     print(words)
     raise SystemExit(0 if fine else 1)

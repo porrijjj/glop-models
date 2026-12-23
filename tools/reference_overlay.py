@@ -2,11 +2,17 @@
 
 python reference_overlay.py MODEL.glb --reference front.png --yaw 0 --out match-front.png
 python reference_overlay.py MODEL.glb --reference photo.jpg --box 210 80 640 990 --yaw 35 --elevation 10 --fov 30 --out match.png
+python reference_overlay.py MODEL.glb --reference left.png --yaw 90 --spot 412 880 0 0 0.4 --spot 95 310 0 0.7 -0.5 --out match-left.png
 
-The model is moved and scaled evenly until its longer side fits the subject. It is never stretched.
+The model is moved and scaled evenly until it is as tall as the subject, or as wide when the subject is
+wider than tall. It is never stretched. When one part has the wrong size, that puts the others off too.
+Then line up on two spots that are right: for each, its pixel in the reference and its place on the model.
+
 A reference with a clear background needs no box. Otherwise give the subject's left, top, right and
-bottom in pixels. The box can reach past the picture when the subject is cut off.
+bottom in pixels. The box can reach past the picture when the subject is cut off. With two spots the
+box is only needed to compare width and height.
 """
+import warnings
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,37 +20,101 @@ import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
 from model import Unreadable, bounds
-from picture import PAPER, TROUBLE, Camera, command, draw, on_paper, page, run
+from picture import PAPER, TROUBLE, Camera, command, draw, mark, on_paper, page, run
 
-OUTLINE, MISSING = "#ff1f6b", "#1677d2"
+OUTLINE, MISSING, SPOT = "#ff1f6b", "#1677d2", "#12a150"
 TALL = 720
 
 
 def load(path):
     try:
-        with Image.open(path) as picture:
-            return ImageOps.exif_transpose(picture).convert("RGBA")
-    except OSError:
-        raise Unreadable(f"Could not read the picture {path.name}") from None
+        with warnings.catch_warnings(action="ignore"), Image.open(path) as picture:
+            picture = ImageOps.exif_transpose(picture)
+            if picture.mode[0] in "IF":  # more than 8 bits of gray, which Pillow would clip
+                gray = np.asarray(picture, float)
+                full = 65535 if picture.mode[0] == "I" else max(gray.max(), 1)
+                picture = Image.fromarray((gray / full * 255).clip(0, 255).round().astype("u1"))
+            return picture.convert("RGBA")
+    except Image.DecompressionBombError:
+        raise Unreadable(f"{path.name} is too large. Make a smaller copy first.") from None
+    except (OSError, SyntaxError, ValueError):
+        raise Unreadable(f"Could not read the picture {path.name}.") from None
+
+
+def settle(camera, size, error):
+    """Move and scale the camera until nothing is off. `error` gives how many times too large the model is, and the pixels it is off by."""
+    for _ in range(60):  # perspective changes a little each time it moves
+        grow, move = error(camera)
+        if abs(grow - 1) < 1e-5 and np.abs(move).max() < 0.01:
+            return camera
+        center = np.asarray(camera.center) + camera.axes()[:, :2] @ (move * [1, -1]) * camera.height / size[1]
+        camera = replace(camera, center=tuple(center), height=camera.height * grow)
+    raise Unreadable("The model could not be fitted. Use a smaller field of view.")
 
 
 def fit(points, camera, box, size):
-    """Move and scale the camera until the model's longer side fills the box."""
+    """Fill the longer side of the box. Also gives how much of its width and height the model takes up, and which side was fitted."""
     want = np.array([box[2] - box[0], box[3] - box[1]], float)
-    side = int(want[1] >= want[0])
     middle = np.array([box[0] + box[2], box[1] + box[3]]) / 2
-    for _ in range(60):  # perspective changes a little each time it moves
-        xy = camera.project(points, size)[:, :2]
-        low, high = xy.min(0), xy.max(0)
-        got = high - low
-        if not got[side] > 0:
-            raise Unreadable("The model is flat from this angle")
-        grow, move = got[side] / want[side], ((low + high) / 2 - middle) * camera.height / size[1]
-        if abs(grow - 1) < 1e-5 and np.abs(low + high - 2 * middle).max() < 0.02:
-            return camera, got / want, side
-        center = np.asarray(camera.center) + camera.axes()[:, :2] @ (move * [1, -1])
-        camera = replace(camera, center=tuple(center), height=camera.height * grow)
-    raise Unreadable("The model could not be fitted. Use a smaller field of view.")
+    side = int(want[1] >= want[0])
+
+    def error(camera):
+        low, high = extent(points, camera, size)
+        if not (high - low)[side] > 0:
+            raise Unreadable("The model is flat from this angle.")
+        return (high - low)[side] / want[side], (low + high) / 2 - middle
+    camera = settle(camera, size, error)
+    return camera, np.subtract(*extent(points, camera, size)[::-1]) / want, side
+
+
+def fit_spots(spots, camera, size):
+    """Put two places on the model as near to their pixels as an even scale and a move can. Also gives how far off they stay."""
+    want, places = np.split(np.array(spots), [2], 1)
+    apart = want[1] - want[0]
+    if not apart.any():
+        raise Unreadable("Both spots fall on the same pixel.")
+
+    def error(camera):
+        xy = camera.project(places, size)[:, :2]
+        got = xy[1] - xy[0]
+        if np.linalg.norm(got) < 1e-3:
+            raise Unreadable("The two spots line up behind each other from this angle.")
+        if got @ apart <= 0:
+            raise Unreadable("The two spots appear reversed on the model. Confirm their order and the camera angle.")
+        return got @ got / (got @ apart), xy.mean(0) - want.mean(0)
+    camera = settle(camera, size, error)
+    return camera, np.linalg.norm(camera.project(places, size)[:, :2] - want, axis=1).max()
+
+
+def extent(points, camera, size):
+    xy = camera.project(points, size)[:, :2]
+    return xy.min(0), xy.max(0)
+
+
+def sizes(ratio, sides):
+    """How the model's width and height compare with the reference."""
+    names, words = ("width", "height"), (("narrow", "wide"), ("short", "tall"))
+    off = {side: ratio[side] - 1 for side in sides}
+    wrong = [f"{abs(v):.1%} too {words[side][int(v > 0)]}" for side, v in off.items() if abs(v) >= 0.005]
+    fine = [f"The {names[side]} matches." for side, v in off.items() if abs(v) < 0.005]
+    return " ".join([f"Model is {' and '.join(wrong)}."] * bool(wrong) + fine)
+
+
+def compare(parts, camera, reference, box, area):
+    """The same area of the reference and the model, and which pixels each covers. Outside the box nothing counts as the subject."""
+    left, top, right, bottom = area
+    zoom = TALL / max(bottom - top, right - left)
+    w, h = max(round((right - left) * zoom), 1), max(round((bottom - top) * zoom), 1)
+    model = draw(parts, camera, reference.size, (left, top, zoom, w, h))
+    # Shrinking averages, so thin lines stay.
+    x, y = int(np.floor(left)), int(np.floor(top))
+    piece = left - x, top - y, left - x + w / zoom, top - y + h / zoom
+    photo = reference.crop((x, y, x + int(np.ceil(piece[2])) + 1, y + int(np.ceil(piece[3])) + 1)).resize((w, h), Image.Resampling.BICUBIC, piece)
+    here, there = (np.asarray(p.getchannel("A")) > 127 for p in (model, photo))
+    if box:
+        across, down = left + (np.arange(w) + 0.5) / zoom, top + (np.arange(h) + 0.5) / zoom
+        there = there & (across > box[0]) & (across < box[2]) & ((down > box[1]) & (down < box[3]))[:, None]
+    return photo, model, here, there
 
 
 def reference_overlay(args, parts):
@@ -52,58 +122,74 @@ def reference_overlay(args, parts):
     size, clear = reference.size, reference.getchannel("A").point(lambda a: 255 * (a > 127))
     cut_out = clear.getextrema()[0] == 0
     box = args.box or (clear.getbbox() if cut_out else None)
-    if not box:
-        raise Unreadable("This picture has no clear background, so say where the subject is with --box")
-    if box[0] >= box[2] or box[1] >= box[3]:
-        raise Unreadable("Write the box as left, top, right, bottom")
+    if cut_out and not clear.getbbox():
+        raise Unreadable("Image is empty.")
+    if len(args.spot) not in (0, 2):
+        raise Unreadable("Pass --spot twice, once for each spot.")
+    if not box and not args.spot:
+        raise Unreadable("This picture has no clear background, so say where the subject is with --box.")
+    if box and (box[0] >= box[2] or box[1] >= box[3]):
+        raise Unreadable("Write the box as left, top, right, bottom.")
+    if box and not clear.crop([int(np.floor(v)) for v in box[:2]] + [int(np.ceil(v)) for v in box[2:]]).getbbox():
+        raise Unreadable(f"Selected box is empty. Image size is {size[0]} by {size[1]} pixels.")
 
     low, high = bounds(parts)
-    start = Camera(args.yaw, args.elevation, tuple((low + high) / 2), 4 * np.linalg.norm(high - low), args.roll, args.fov)
+    camera = Camera(args.yaw, args.elevation, tuple((low + high) / 2), 4 * np.linalg.norm(high - low), args.roll, args.fov)
     points = np.concatenate([p.points[np.unique(p.faces)] for p in parts])
-    camera, ratio, side = fit(points, start, box, size)
+    if args.spot:
+        camera, off = fit_spots(args.spot, camera, size)
+        fitted = f"Aligned on two spots {'within a pixel' if off <= 1 else f'within {np.ceil(off):.0f} pixels'}."
+    else:
+        camera, ratio, side = fit(points, camera, box, size)
+        fitted = f"Fitted by {('width', 'height')[side]}. {sizes(ratio, [1 - side])}"
+    low, high = extent(points, camera, size)
+    if args.spot and box:
+        fitted += " " + sizes((high - low) / np.subtract(box[2:], box[:2]), [0, 1])
 
-    # Draw only the area around the subject.
-    edge = 0.08 * max(box[2] - box[0], box[3] - box[1])
-    xy = camera.project(points, size)[:, :2]
-    left, top = np.minimum(xy.min(0), box[:2]) - edge
-    right, bottom = np.maximum(xy.max(0), box[2:]) + edge
-    zoom = TALL / max(bottom - top, right - left)
-    w, h = round((right - left) * zoom), round((bottom - top) * zoom)
-    model = draw(parts, camera, size, (left, top, zoom, w, h))
-    area = (left, top, left + w / zoom, top + h / zoom)
-    photo = reference.transform((w, h), Image.Transform.EXTENT, area, Image.Resampling.BICUBIC)
-
-    shape = model.getchannel("A").point(lambda a: 255 * (a > 127))
-    over = on_paper(photo)
-    rim = Image.fromarray(np.asarray(shape.filter(ImageFilter.MaxFilter(5))) - np.asarray(shape.filter(ImageFilter.MinFilter(3))))
-    notes = []
+    # Only the area around the subject.
+    around = np.array([low, high] + ([box[:2], box[2:]] if box else []))
+    edge = 0.08 * np.ptp(around, 0).max()
+    area = *(around.min(0) - edge), *(around.max(0) + edge)
+    photo, model, here, there = compare(parts, camera, reference, box, area)
+    notes = [fitted]
     if cut_out:
-        there = np.asarray(photo.getchannel("A")) > 127
-        here = np.asarray(shape) > 127
+        notes.append(f"Red extends past the reference; blue falls short. Total difference: {(here ^ there).sum() / max(there.sum(), 1):.1%} of the subject.")
+    if args.around:
+        x, y, tall = args.around
+        if not tall > 0:
+            raise Unreadable("Height after --around must be greater than zero.")
+        area = x - tall / 2, y - tall / 2, x + tall / 2, y + tall / 2
+        photo, model, here, there = compare(parts, camera, reference, box, area)
+        notes.append(f"Close-up around pixel {x:g} {y:g}, {tall:g} pixels tall. Fit and error apply to the whole model.")
+
+    over = on_paper(photo)
+    if cut_out:
         over = Image.blend(over, Image.new("RGB", over.size, PAPER), 0.45)
         over.paste(TROUBLE, mask=Image.fromarray((here & ~there) * np.uint8(190)))
         over.paste(MISSING, mask=Image.fromarray((there & ~here) * np.uint8(190)))
-        off = (here ^ there).sum() / there.sum()
-        notes = [f"Red extends past the reference; blue falls short. Total difference: {off:.1%} of the subject."]
     else:
-        over.paste(OUTLINE, mask=rim)
-
-    other = 1 - side
-    amount, word = ratio[other] - 1, [("narrow", "wide"), ("short", "tall")][other]
-    size_note = f"Fitted by {('width', 'height')[side]}. " + (
-        f"The {('width', 'height')[other]} matches." if abs(amount) < 0.005 else f"Model is {abs(amount):.1%} too {word[int(amount > 0)]}.")
+        shape = Image.fromarray(here * np.uint8(255))
+        over.paste(OUTLINE, mask=Image.fromarray(np.asarray(shape.filter(ImageFilter.MaxFilter(5))) - np.asarray(shape.filter(ImageFilter.MinFilter(3)))))
+    pictures = [on_paper(photo), on_paper(model), over]
+    if args.spot:
+        want, places = np.split(np.array(args.spot), [2], 1)
+        for picture, spots in zip(pictures, (want, camera.project(places, size)[:, :2], want)):
+            mark(picture, (spots - area[:2]) * over.height / (area[3] - area[1]), SPOT)
     view = f"Yaw {args.yaw:g}°, elevation {args.elevation:g}°, roll {args.roll:g}°, " + (f"field of view {args.fov:g}°" if args.fov else "no perspective")
-    sheet = page("Reference overlay", [size_note, *notes, view],
-                 [[(on_paper(photo), "Reference"), (on_paper(model), "Model"), (over, "Model over reference")]])
-    return sheet, f"{args.out}: {' '.join([size_note, *notes])}", True
+    sheet = page("Reference overlay", [*notes, view], [list(zip(pictures, ("Reference", "Model", "Model over reference")))])
+    return sheet, f"{args.out}: {' '.join(notes)}", True
 
 
 if __name__ == "__main__":
     ap = command(__doc__)
     ap.add_argument("--reference", type=Path, required=True, metavar="PICTURE")
-    ap.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
+    ap.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"), help="where the subject is, in the reference's pixels")
+    ap.add_argument("--spot", type=float, nargs=5, action="append", default=[], metavar=("ACROSS", "DOWN", "X", "Y", "Z"),
+                    help="line up on this pixel of the reference and this place on the model. Give it twice")
+    ap.add_argument("--around", type=float, nargs=3, metavar=("ACROSS", "DOWN", "HEIGHT"),
+                    help="show only the area around this pixel of the reference, this many pixels tall. The fit stays the same")
     ap.add_argument("--yaw", type=float, required=True, help="0 is the front, 90 the model's own left side")
     ap.add_argument("--elevation", type=float, default=0, help="how far the camera is raised")
-    ap.add_argument("--roll", type=float, default=0, help="how far the camera is tipped to its right")
+    ap.add_argument("--roll", type=float, default=0, help="how far to turn the model clockwise in the picture")
     ap.add_argument("--fov", type=float, default=0, help="the picture's field of view from top to bottom. Leave out for a flat drawing")
     run(reference_overlay, ap)

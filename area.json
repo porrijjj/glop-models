@@ -76,7 +76,7 @@
     {
       "id": "closed-surface",
       "name": "Closed surface",
-      "proves": "Every shape is a closed surface, including thin sheets, with no holes, folded faces or flipped faces.",
+      "proves": "Every shape is a closed surface, including thin sheets, with no holes, folded faces, flipped faces or surfaces passing through themselves. Separate shapes may overlap.",
       "stages": [
         "blockout"
       ],
@@ -108,7 +108,7 @@
     {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
-      "use": "Renders the model from all sides, top, bottom and any added angle at one scale, with solid silhouettes beneath and flipped faces marked in red. Use it to inspect overall volume, symmetry and face direction.",
+      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath and flipped faces in red. Use it to inspect overall volume, symmetry, detail spots and face direction.",
       "stages": [
         "blockout"
       ],
@@ -117,11 +117,11 @@
     {
       "id": "reference-overlay",
       "name": "Reference overlay",
-      "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly without stretching and reporting width or height error. Use it to spot outline and proportion drift in each main view.",
+      "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use it to spot outline and proportion drift even when one part is off.",
       "stages": [
         "blockout"
       ],
-      "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out front.png"
+      "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png"
     },
     {
       "id": "cross-sections",
@@ -135,7 +135,7 @@
     {
       "id": "file-summary",
       "name": "File summary",
-      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure and clay material, and marks problem spots in red on a render. Use it before handoff to confirm closed surfaces, plain clay and triangle count.",
+      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, plain clay and triangle count.",
       "stages": [
         "blockout"
       ],
