@@ -1,15 +1,20 @@
 """One part's surface as soft clay: how far apart two places are along it, more triangles where they are needed, and which way is out."""
 import numpy as np
 
-from model import Part, facing
+from creases import normals_to_write
+from model import facing, unit
 
 
 class Clay:
-    """A closed surface while strokes change it. `way` is where each point faces. `round` is true where it is shaded smooth, not at a crisp edge."""
+    """A closed surface while strokes change it. `shading` is for every corner of every face. `way` is where each point faces.
 
-    def __init__(self, points, faces):
+    `round` is true where it is shaded smooth, not at a crisp edge.
+    """
+
+    def __init__(self, points, faces, shading=None):
         self.points, self.faces = points, faces
-        corners = Part("", points, faces).normals.reshape(-1, 3)
+        self.shading = normals_to_write(points, faces) if shading is None else shading
+        corners = self.shading.reshape(-1, 3)
         rows = faces.ravel()
         self.way = unit(np.stack([np.bincount(rows, along, len(points)) for along in corners.T], 1))
         self.round = np.ones(len(points), bool)
@@ -29,19 +34,21 @@ class Clay:
         self.halve(edges[marked])
 
         rows = marked[side].any(1)
-        done, faces, cuts, rank = [self.faces[~rows]], self.faces[rows], new[side[rows]], order[side[rows]]
+        done, faces, shading, cuts, rank = [(self.faces[~rows], self.shading[~rows])], self.faces[rows], self.shading[rows], new[side[rows]], order[side[rows]]
         while len(faces):
             # Turn each so the longest edge to halve is its first.
             turn = (np.where(cuts >= 0, rank, -1).argmax(1)[:, None] + np.arange(3)) % 3
             (a, b, c), (middle, second, third), rank = (np.take_along_axis(x, turn, 1).T for x in (faces, cuts, rank))
-            none = np.full(len(middle), -1)
+            one, two, three = np.take_along_axis(shading, turn[:, :, None], 1).transpose(1, 0, 2)
+            none, half = np.full(len(middle), -1), unit(one + two)
             faces = np.concatenate([np.stack([a, middle, c], 1), np.stack([middle, b, c], 1)])
+            shading = np.concatenate([np.stack([one, half, three], 1), np.stack([half, two, three], 1)])
             cuts = np.concatenate([np.stack([none, none, third], 1), np.stack([none, second, none], 1)])
             rank = np.concatenate([rank.T, rank.T])
             ready = (cuts < 0).all(1)
-            done.append(faces[ready])
-            faces, cuts, rank = faces[~ready], cuts[~ready], rank[~ready]
-        self.faces = np.concatenate(done)
+            done.append((faces[ready], shading[ready]))
+            faces, shading, cuts, rank = faces[~ready], shading[~ready], cuts[~ready], rank[~ready]
+        self.faces, self.shading = map(np.concatenate, zip(*done))
 
     def halve(self, ends):
         """Add a point in the middle of each edge. On round clay that is the middle of a curve, not of the straight edge."""
@@ -57,7 +64,7 @@ class Clay:
         """Where two of these triangles lie flat together, swap the edge they share if that makes them less thin. Thin ones cannot follow a curve."""
         points, near = self.points, np.flatnonzero(near)
         flat = 2e-6 * np.abs(points).max()
-        self.faces = self.faces.copy()
+        self.faces, self.shading = self.faces.copy(), self.shading.copy()
         for _ in range(50):
             faces = self.faces[near]
             side, edges = sides(faces, len(points))
@@ -66,6 +73,7 @@ class Clay:
             # One triangle is a, b, c and the other b, a, d.
             a, c = faces[two[:, 0], corner[:, 0]], faces[two[:, 0], corner[:, 0] - 1]
             b, d = faces[two[:, 1], corner[:, 1]], faces[two[:, 1], corner[:, 1] - 1]
+            (at_a, at_b, at_c), (on_b, on_a, at_d) = (self.shading[near[two[:, k]][:, None], (corner[:, k, None] + [0, 1, 2]) % 3].transpose(1, 0, 2) for k in (0, 1))
             now, then = (np.stack([facing(points, np.stack(t, 1)) for t in pair]) for pair in (((a, b, c), (b, a, d)), ((a, d, c), (d, b, c))))
             level = unit(now.sum(0))
             # They are thin when the corners across from the edge, c and d, come to more than half a turn. This adds up their cotangents.
@@ -74,6 +82,7 @@ class Clay:
             better = wide.sum(0) < -1e-6
             better &= (np.abs(((tips - points[a]) * level).sum(2)) < flat).all(0)
             better &= ((np.concatenate([now, then]) * level).sum(2) > 0).all(0)
+            better &= ((at_a * on_a).sum(1) > 0.99) & ((at_b * on_b).sum(1) > 0.99)  # no crease between them
             across = np.minimum(c, d) * len(points) + np.maximum(c, d)
             better &= ~np.isin(across, edges @ [len(points), 1])
             # No triangle or new edge can take part in two swaps at once.
@@ -86,6 +95,8 @@ class Clay:
                 return
             a, b, c, d = (x[rows] for x in (a, b, c, d))
             self.faces[near[two[rows, 0]]], self.faces[near[two[rows, 1]]] = np.stack([a, d, c], 1), np.stack([d, b, c], 1)
+            at_a, at_b, at_c, at_d = (x[rows] for x in (at_a, at_b, at_c, at_d))
+            self.shading[near[two[rows, 0]]], self.shading[near[two[rows, 1]]] = np.stack([at_a, at_d, at_c], 1), np.stack([at_d, at_b, at_c], 1)
 
     def reach(self, seeds, half, through=False):
         """How far every point is from the nearest seed, going along the surface, and which faces come within `half`.
@@ -207,7 +218,3 @@ def gap(a, b):
     middle = b.mean(0)
     a, b = a - middle, b - middle
     return np.sqrt(np.maximum((a ** 2).sum(1)[:, None] - 2 * a @ b.T + (b ** 2).sum(1), 0))
-
-
-def unit(v):
-    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-300)

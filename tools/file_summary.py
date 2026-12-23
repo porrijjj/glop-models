@@ -6,7 +6,7 @@ Ends with exit code 1 if anything is wrong.
 """
 import numpy as np
 
-from model import bounds, joined
+from model import bounds, facing, joined, unit
 from picture import TROUBLE, closeness, command, draw, frame, length, mark, on_paper, page, run
 from surface import overlapping, surface
 
@@ -14,7 +14,8 @@ VIEWS = [(30, 20), (210, 20), (120, -20), (300, 60)]
 NEUTRAL = 0.1    # how far apart red, green and blue can look, from 0 to 1
 SAME = 1 / 255   # colors closer than this look the same
 LOOKS_PLAIN = {"KHR_materials_unlit"}
-CROSSING = "pair of crossing faces"
+CROSSING, MISFIT = "pair of crossing faces", "face with wrong normals"
+LEAN = 25        # degrees. Every way to smooth or crease that we tried stays under 15
 
 
 def looks(parts):
@@ -57,6 +58,25 @@ def many(count, what):
     return f"{count:,} " + (what if count == 1 else what.replace(noun, noun + "s", 1))
 
 
+def misfits(part):
+    """The corners of every face whose normals cannot belong to this shape, or are no direction at all.
+
+    However a shape is smoothed or creased, a normal leans about as far from the middle of the faces around it as they do, or less.
+    """
+    if part.normals is None:
+        return np.empty((0, 3, 3))
+    points, faces = part.welded
+    normals, way, place = part.normals[part.whole], unit(facing(points, faces)), faces.ravel()
+    middle = unit(np.stack([np.bincount(place, np.repeat(along, 3), len(points)) for along in way.T], 1))
+
+    def lean(ways):
+        return np.degrees(np.arccos(np.clip((ways.reshape(-1, 3) * middle[place]).sum(1), -1, 1)))
+    most = np.zeros(len(points))
+    np.maximum.at(most, place, lean(np.repeat(way, 3, 0)))
+    far = (lean(normals) > most[place] + LEAN).reshape(-1, 3).all(1)
+    return points[faces[far | (normals == 0).all(2).any(1) & way.any(1)]]
+
+
 def faults(found, near):
     """Both ends and the middle of every trouble spot, together for each fault, and the least share of it you can see when it is in front.
 
@@ -77,17 +97,18 @@ def file_summary(args, parts):
     cameras, size = frame(parts, VIEWS, 420)
     low, high = bounds(parts)
     wide, tall, deep = map(length, high - low)
-    about, spots, faulty, crossed = [], [], [], []
+    about, spots, faulty, crossed, odd = [], [], [], [], []
     for p in parts:
         found, shapes = surface(p)
-        found = {k: v for k, v in found.items() if len(v)}
+        found = {k: v for k, v in {**found, MISFIT: misfits(p)}.items() if len(v)}
         spots += faults(found, np.ptp([low, high], 0).max() / 50) if found else []
         text = f"{p.name}: {len(p.faces):,} triangles, {many(shapes, 'shape')}. "
         digits = max(0, 3 - int(np.floor(np.log10(max(np.ptp(bounds([p]), 0).max(), 1e-9)))))  # to a thousandth of its size or finer
         wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.{digits}f}' for x in v[0].reshape(-1, 3).mean(0))}" for k, v in found.items()]
         about.append((text + ", ".join(wrong) + ".", TROUBLE) if wrong else text + "Closed.")
         crossed += [p.name] if CROSSING in found else []
-        faulty += [p.name] if found.keys() - {CROSSING} else []
+        odd += [p.name] if MISFIT in found else []
+        faulty += [p.name] if found.keys() - {CROSSING, MISFIT} else []
     plain, colors = looks(parts)
     if len(colors) > 1:
         plain.append(f"{len(colors)} different colors")
@@ -97,8 +118,12 @@ def file_summary(args, parts):
         facts.append((f"Surface has faults: {', '.join(faulty)}.", TROUBLE))
     if crossed:
         facts.append((f"Surface passes through itself: {', '.join(crossed)}.", TROUBLE))
-    if not spots:
+    if not (faulty or crossed):
         facts.append("Every surface is closed, with no flipped, folded or crossing faces.")
+    if odd:
+        facts.append((f"Stored normals do not fit the shape: {', '.join(odd)}.", TROUBLE))
+    if bare := [p.name for p in parts if p.normals is None or np.isnan(p.normals).any()]:
+        facts.append(f"No stored normals, shaded flat: {', '.join(bare)}.")
     facts += [(f"Clay is not plain: {', '.join(plain)}.", TROUBLE) if plain else "Clay is plain.", *about]
 
     tiles = []

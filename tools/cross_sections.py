@@ -171,7 +171,9 @@ def cross_sections(args, parts):
         for color, lines in zip(paint, cuts):
             for (a, b) in lines:
                 pen.line([tuple(a), tuple(b)], color, 4)
-        tile = ruler(tile.resize((SIZE, SIZE), Image.Resampling.BOX), Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach), lines=False)
+        tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
+        if args.ruler:
+            ruler(tile, Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach), lines=False)
         if len(loose):
             opened += 1
             rings = np.linspace(loose[:, 0], loose[:, 1], 20) / 2
@@ -181,7 +183,7 @@ def cross_sections(args, parts):
         tiles.append((tile, (f"{number}.  {name}, open", TROUBLE) if len(loose) else f"{number}.  {name}"))
 
     way = f"facing {angle(yaw, elevation)}" if args.facing else f"across {across}"
-    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(grid)}, numbers are meters."
+    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(grid)}{', numbers are meters' * args.ruler}."
     notes = [about + (" Dark shading marks overlapping parts." if overlap else "")]
     if opened:
         where = "Rings mark where the outline breaks." if ringed else "The outline breaks outside this close-up."

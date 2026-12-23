@@ -72,6 +72,7 @@ from pathlib import Path
 import numpy as np
 from manifold3d import CrossSection, FillRule, JoinType, Manifold, Mesh, Mesh64
 
+from creases import normals_to_write
 from model import Part, Unreadable, known_parts
 from picture import length
 from surface import surface
@@ -524,25 +525,26 @@ def pack(parts):
            "nodes": [{"name": name, "mesh": i} for i, name in enumerate(parts)], "meshes": [], "materials": [CLAY], "accessors": [], "bufferViews": []}
     data = b""
     for name, (points, faces) in parts.items():
-        made, more = primitive(doc, len(data), points, faces)
+        made, more = primitive(doc, len(data), points, faces, normals_to_write(points, faces))
         data += more
         doc["meshes"].append({"name": name, "primitives": [{**made, "material": 0}]})
     return glb(doc, data)
 
 
-def primitive(doc, start, points, faces):
-    """A surface as a GLB lists it, and its bytes, which go in the file from `start` on."""
+def primitive(doc, start, points, faces, normals=None):
+    """A surface as a GLB lists it, and its bytes, which go in the file from `start` on. `normals` are for every corner of every face."""
     # Corners at one place that face the same way are one. Adding 0 leaves only one kind of zero.
-    corners = np.concatenate([points[faces], Part("", points, faces).normals], 2).reshape(-1, 6).astype("<f4") + 0
-    _, first, corner = np.unique(corners.view("V24"), return_index=True, return_inverse=True)
+    held = {"POSITION": points[faces]} | ({} if normals is None else {"NORMAL": normals})
+    corners = np.concatenate(list(held.values()), 2).reshape(len(faces) * 3, -1).astype("<f4") + 0
+    _, first, corner = np.unique(corners.view(f"V{12 * len(held)}"), return_index=True, return_inverse=True)
     data, views, accessors = b"", doc["bufferViews"], doc["accessors"]
-    for rows, kind, shape in ((corners[first, :3], 5126, "VEC3"), (corners[first, 3:], 5126, "VEC3"), (corner.astype("<u4").reshape(-1, 1), 5125, "SCALAR")):
+    for rows, kind, shape in (*((corners[first, 3 * k:3 * k + 3], 5126, "VEC3") for k in range(len(held))), (corner.astype("<u4").reshape(-1, 1), 5125, "SCALAR")):
         views.append({"buffer": 0, "byteOffset": start + len(data), "byteLength": rows.nbytes})
         accessors.append({"bufferView": len(views) - 1, "componentType": kind, "count": len(rows), "type": shape,
                           "min": rows.min(0).tolist(), "max": rows.max(0).tolist()})
         data += rows.tobytes()
-    at = len(accessors) - 3
-    return {"attributes": {"POSITION": at, "NORMAL": at + 1}, "indices": at + 2}, data
+    at = len(accessors) - 1 - len(held)
+    return {"attributes": {name: at + k for k, name in enumerate(held)}, "indices": len(accessors) - 1}, data
 
 
 def glb(doc, data):
