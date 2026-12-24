@@ -191,7 +191,7 @@ def evened(far, half):
 def apply(clay, s, kept, say):
     """The clay after one stroke, the path where it landed, the points it reached before they moved, and how far it moved every point.
 
-    The points come once for the stroke and once for its mirrored copy. `kept` holds what must not move: places and how far around them.
+    The points come once for the stroke and once for its mirrored copy. `kept` lists for every "keep" what must not move: places and how far around them.
     """
     first, clay, half, fine = clay, Clay(clay.points, clay.faces, clay.shading), s["wide"] / 2, s["wide"] / FINE
     lands = [land(clay, s, flip, say) for flip in (False, True)[:1 + s["mirror"]]]
@@ -207,7 +207,7 @@ def apply(clay, s, kept, say):
         if not wanted.any():
             spots = [clay.points[d < half] for d in far]
             if s["does"] == "keep":
-                kept += [(places, half, core) for places, core in seeds]
+                kept.append([(places, half, core) for places, core in seeds])
                 return first, path, spots, np.zeros((1, 3))
             by = moves(clay, s, seeds, far, clay.faces[near], kept)
             # A stroke stretches some triangles. Those are halved too.
@@ -237,7 +237,7 @@ def moves(clay, s, seeds, far, faces, kept):
     half, fine = s["wide"] / 2, s["wide"] / FINE
     shares = np.array([evened(d, half) if s["does"] == "smooth" else fade(d / half) for d in far])
     loose = np.ones(len(clay.points))
-    for places, room, core in kept:
+    for places, room, core in sum(kept, []):
         loose *= 1 - fade((clay.reach(places, room + half / 2, core)[0] - room) / (half / 2))
     if s["does"] == "move":
         ways = s["move"] * np.array([[[1, 1, 1]], [[-1, 1, 1]]])[:len(far)]
@@ -318,24 +318,25 @@ def brush(part, strokes, say):
             if by.any() and (place := wrong(part, clay)) is not None:
                 def works(change, kept):
                     clay, _, _, by = apply(states[-1], {**s, **change}, kept, say)
-                    was, left = thinned(clay, by)
-                    return left >= was / 2 and wrong(part, clay) is None
+                    was, left = thinned(clay, by) if wrong(part, clay) is None else (1, 0)
+                    return left >= was / 2
 
                 def freed(some):
                     """Whether the stroke works when these keeps above it hold the clay all the way through."""
-                    kept = []
                     try:
-                        for before, k in zip(states, strokes[:len(landed)]):
-                            if k["does"] == "keep":
-                                apply(before, {**k, "through": k["through"] or k["name"] in some}, kept, say)
-                        return works({}, kept)
+                        return works({}, [deeper[n] if n in some else keep for n, keep in enumerate(kept)])
                     except Unreadable:  # they hold all of it
                         return False
-                shallow = [k["name"] for k in strokes[:len(landed)] if s["through"] and k["does"] == "keep" and not k["through"]]
+                keeps, deeper = [(before, k) for before, k in zip(states, strokes) if k["does"] == "keep"], []
+                shallow = [n for n, (_, k) in enumerate(keeps) if s["through"] and not k["through"]]
+                for before, k in keeps if shallow else []:
+                    apply(before, {**k, "through": True}, deeper, say)
                 if shallow and freed(shallow):
-                    shallow = next(([k] for k in shallow if len(shallow) > 1 and freed([k])), shallow)
+                    for n in shallow:  # leave out every one it can do without
+                        fewer = [m for m in shallow if m != n]
+                        shallow = fewer if freed(fewer) else shallow
                     raise Unreadable(f"{s['where']} pushes the clay through itself near {say(place)}. "
-                                     f'The "keep" in {" and ".join(shallow)} holds only one side of the clay. Add "through": true there. Nothing was saved.')
+                                     f'The "keep" in {" and ".join(keeps[n][1]["name"] for n in shallow)} holds only one side of the clay. Add "through": true there. Nothing was saved.')
                 deep = np.linalg.norm(np.subtract(*land(states[-1], s, False, say)), axis=1).min()
                 thin = not s["through"] and s["does"] == "move" and deep < 0.99 * s["wide"]
                 fix = [f'The clay is only {say(deep)} thick there. "through": true moves both sides together.'] if thin else []

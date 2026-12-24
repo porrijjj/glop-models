@@ -170,8 +170,8 @@ def close_ups(pair, found, whole):
         """How much of the part that shows least is in sight, where 1 is enough."""
         size = (48, 48)
         one, two = (closeness([p], Camera(*view, tuple(middle), wide), size, (0, 0, *size), size) for p in pair)
-        # Enough is a twentieth of the picture, or all of a part that is smaller than that.
-        return min(1, *((a > b).sum() / np.clip(np.isfinite(a).sum(), 1, a.size / 20) for a, b in ((one, two), (two, one))))
+        # Enough is a twentieth of the picture, or all of a part that is smaller than that. A part too thin to draw here is not counted as hidden.
+        return min([1, *((a > b).sum() / min(np.isfinite(a).sum(), a.size / 20) for a, b in ((one, two), (two, one)) if np.isfinite(a).any())])
 
     def spot_shown(view):
         """How much of the spot is in sight, best seen from the side."""
