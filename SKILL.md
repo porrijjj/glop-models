@@ -16,7 +16,7 @@ Read `area.json` for the asset types, tags, stages, validations and tools, and `
 Read only the guide for your current task:
 
 - **Gathering, matching or reviewing references:** read `guides/references.md`.
-- **Making or revising a Blockout:** read `guides/making.md`.
+- **Making a Blockout or changing an existing model:** read `guides/making.md`.
 - **Reviewing a Blockout handoff:** read `guides/reviewing.md`.
 
 Tools in `tools/` are optional aids. The stage rules, required validations in `area.json` and an independent review are mandatory.

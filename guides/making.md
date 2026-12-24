@@ -13,7 +13,7 @@ Read `area.json` for Blockout validations and `guides/references.md` for your **
 ## Techniques
 
 Tag every technique that fits the asset in `asset.json` (optional, as many as fit):
-- **Organic:** shape volume and continuous curves, and trace named landmarks (points like nose tip, chin, eye corners; lines like jaw, brow, eye socket, cheek) with `tools/shape_comparison.py` when helpful.
+- **Organic:** shape volume and continuous curves, trace named landmarks (points like nose tip, chin, eye corners; lines like jaw, brow, eye socket, cheek), and compare interior lines by eye (`tools/shape_comparison.py` follows only the outer outline and distances between points).
 - **Hard surface:** hold exact sizes, flat planes, crisp edges, and clean fit and movement between parts.
 - **Cloth:** shape thin closed sheets over the same body pose with and without the cloth, and inspect diagonal angles where cloth often flares.
 - **Cards:** shape the bare form first, then the solid outer volume that flat cards will fill later; for trees, shape trunk and boughs first, then solid leaf clumps with gaps, also inspected from above.
@@ -28,7 +28,7 @@ Tag every technique that fits the asset in `asset.json` (optional, as many as fi
 
 ## Changing an existing asset
 
-Keep the original file untouched and name the smallest change needed. Compare the exact same views before and after to confirm untouched areas did not move, while still comparing likeness against the reference (both versions can be wrong). An asset brought in from outside can serve as its own reference for everything that must stay unchanged.
+Blockout is plain closed clay: if the model already has textures, a game mesh or a skeleton, tell the user this skill does not cover changing it yet and either stop or agree on working on a plain clay copy (never strip the user's file). Keep the original untouched; in the Reference stage, render straight views of it as **Construction** with `turnaround-views`, and write the wanted change in `notes.md` so it wins over those renders (add pictures of the change if you have any). Name the smallest change needed, compare before and after in the same fixed frame (`tools/turnaround_sheet.py` with the same `--around X Y Z HEIGHT` and `--angle YAW ELEVATION`, since auto-fitted sheets rescale as the shape grows) to confirm untouched areas did not move, and still compare likeness against the reference (both versions can be wrong).
 
 ## Before handoff
 

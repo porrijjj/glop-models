@@ -1,14 +1,16 @@
-Before anyone shapes clay, the reference pictures need to agree on one design from every side. If the front shows a scarf hanging on the left and the back puts it on the right, no model can match both.
+Before anyone shapes clay, the reference pictures need to fit the subject and match the chosen reference set. When pictures show one design across several views, they must agree: if the front puts a scarf on the left and the back puts it on the right, no model can match both.
 
 ![The top set keeps the scarf tail on the left across every view, while the bottom set flips it to the other side.](ref-agree-and-flip.png)
 
-## Every view should describe the same thing
+## What agreement means for each reference set
 
-Any source works: photos, drawings, existing models or generated images. What matters is that the pictures make sense for the subject and tell one consistent story from front, side and back. When two images disagree on a detail, the maker writes down which one wins, and anything hidden from every view is recorded as a guess.
+Any source works: photos, drawings, existing models or generated images, plus web links for mood or footage (working construction pictures must be saved files). When building one design from several views, the pictures should tell one consistent story across sides, with notes settling any minor disagreement and anything unseen recorded as a guess. With **Unrelated views** of a natural subject, different individuals naturally vary, so the pictures should show comparable individuals of similar age and frame with notes naming which picture leads each feature. With a **Single view**, hidden sides and depth are recorded as guesses from the start, though extra views still help whenever you have them.
 
-![A front view alone hides the back tail and the scarf end hanging down the back, while side and back views below show every part clearly.](ref-missing-views.png)
+![A front view alone leaves the back tail and scarf end as guesses, while side and back views below show every part clearly.](ref-missing-views.png)
 
 ## What to look for in generated or edited pictures
+
+- **User originals win:** compare every generated or edited view against any picture the user supplied, since the user's original always wins.
 
 - **Trace one-sided features across views:** follow an off-center scarf tail, raised flipper or patch from front to side to back to confirm it never swaps sides.
 - **Compare real subjects with real photos:** if the asset is a real animal, prop or tool, compare generated views against real photographs so invented anatomy or impossible joints do not slip in.
