@@ -6,6 +6,7 @@ import json
 import struct
 from dataclasses import dataclass, field
 from functools import cached_property
+from os.path import commonprefix
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,8 @@ class Part:
     node: int = None                               # where the file keeps it
     matrix: np.ndarray = None                      # (4, 4), from the file's own numbers to these points
     normals: np.ndarray = None                     # (m, 3, 3), how the file shades every corner of every face. NaN where it does not say, 0 where that is no direction
+    above: list = ()                               # (number, name) of every node it hangs under, from the top down to itself
+    group: tuple = None                            # which of those is the part of the asset it belongs to, see `grouped`
 
     @cached_property
     def places(self):
@@ -59,33 +62,39 @@ class Part:
         return flat if self.normals is None else np.where(np.abs(self.normals).max(2, keepdims=True) > 0, self.normals, flat)
 
 
+def contents(path):
+    """The description and the numbers in a GLB, just as they are stored."""
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        raise Unreadable(f"Could not read {path.name}: {e.strerror}.") from None
+    try:
+        magic, _, length = struct.unpack_from("<4sII", data)
+        size, kind = struct.unpack_from("<I4s", data, 12)
+        if magic != b"glTF" or kind != b"JSON" or length != len(data):
+            raise ValueError
+        doc = json.loads(data[20:20 + size])
+    except (struct.error, ValueError):
+        raise Unreadable(f"{path.name} is not a complete GLB file.") from None
+    if any("uri" in b for b in doc.get("buffers", [])):
+        raise Unreadable(f"{path.name} keeps its shape in another file. Export one GLB.")
+    return doc, data[28 + size:]
+
+
 class File:
     def __init__(self, path):
         self.path = Path(path)
-        try:
-            data = self.path.read_bytes()
-        except OSError as e:
-            raise Unreadable(f"Could not read {self.path.name}: {e.strerror}.") from None
-        try:
-            magic, _, length = struct.unpack_from("<4sII", data)
-            size, kind = struct.unpack_from("<I4s", data, 12)
-            if magic != b"glTF" or kind != b"JSON" or length != len(data):
-                raise ValueError
-            self.json = json.loads(data[20:20 + size])
-            self.bytes = data[28 + size:]
-        except (struct.error, ValueError):
-            raise Unreadable(f"{self.path.name} is not a complete GLB file.") from None
+        self.json, self.bytes = contents(self.path)
         needs = set(self.json.get("extensionsRequired", [])) - CAN_IGNORE
         if needs:
             raise Unreadable(f"{self.path.name} needs {', '.join(sorted(needs))}. Export it without compression.")
-        if any("uri" in b for b in self.json.get("buffers", [])):
-            raise Unreadable(f"{self.path.name} keeps its shape in another file. Export one GLB.")
         try:
             self.parts = list(self._parts())
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise e if isinstance(e, Unreadable) else Unreadable(f"{self.path.name} is damaged: {e!r}.") from None
         if not self.parts:
             raise Unreadable(f"{self.path.name} has no surface in it.")
+        grouped(self.parts)
 
     def _values(self, number):
         a = self.json["accessors"][number]
@@ -103,21 +112,22 @@ class File:
         scenes = self.json.get("scenes")
         below = {c for n in nodes for c in n.get("children", [])}
         roots = scenes[self.json.get("scene", 0)].get("nodes", []) if scenes else [n for n in range(len(nodes)) if n not in below]
-        waiting, seen = [(n, np.eye(4)) for n in roots], set()
+        waiting, seen = [(n, np.eye(4), []) for n in roots], set()
         while waiting:
-            number, above = waiting.pop(0)
+            number, outer, above = waiting.pop(0)
             if number in seen:
                 raise Unreadable(f"{self.path.name} lists node {number} twice.")
             seen.add(number)
             node = nodes[number]
-            place = above @ placement(node)
-            waiting += [(c, place) for c in node.get("children", [])]
+            place, name = outer @ placement(node), node.get("name") or "mesh" in node and self.json["meshes"][node["mesh"]].get("name") or self.path.stem
+            above = [*above, (number, " ".join(name.encode("utf-8", "replace").decode().split()))]
+            waiting += [(c, place, above) for c in node.get("children", [])]
             if "mesh" in node:
-                yield self._part(number, node, self.json["meshes"][node["mesh"]], place)
+                yield self._part(above, self.json["meshes"][node["mesh"]], place)
 
-    def _part(self, number, node, mesh, place):
-        name = " ".join((node.get("name") or mesh.get("name") or self.path.stem).encode("utf-8", "replace").decode().split())
-        part, points, faces, normals = Part(name, None, None, node=number, matrix=place), [], [], []
+    def _part(self, above, mesh, place):
+        number, name = above[-1]
+        part, points, faces, normals = Part(name, None, None, node=number, matrix=place, above=above), [], [], []
         if not np.linalg.det(place[:3, :3]):
             raise Unreadable(f"{name} is scaled to zero and has no volume.")
         for surface in mesh["primitives"]:
@@ -187,10 +197,23 @@ def spread(counts):
 
 
 def read(paths, only=()):
-    """Every part in the files, in order. `only` keeps the parts with those names."""
-    parts = [p for path in paths for p in File(path).parts]
-    known_parts(only, [p.name for p in parts])
-    return [p for p in parts if not only or p.name in only]
+    """Every part in the files, in order. `only` keeps those with these names, and everything in groups with these names."""
+    files = [File(path) for path in paths]
+    parts = [p for file in files for p in file.parts]
+    known_parts(only, list(dict.fromkeys([p.group[1] for p in parts] + [p.name for p in parts])))
+    if len(files) > 1:
+        for number, file in enumerate(files):
+            for p in file.parts:
+                p.above = [(number, file.path.stem), *p.above]
+    return grouped([p for p in parts if not only or p.name in only or p.group[1] in only])
+
+
+def grouped(parts):
+    """Find the part of the asset each belongs to: the topmost node above it, leaving out any that holds all of them. With several files, each file is one."""
+    shared = len(commonprefix([p.above for p in parts]))
+    for p in parts:
+        p.group = p.above[min(shared, len(p.above) - 1)]
+    return parts
 
 
 def known_parts(only, names):
