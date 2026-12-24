@@ -28,6 +28,7 @@ Each stroke has a name, "from", "at", "wide" and one of these:
             bumps. One place only (no path or "through"). Make "wide" a third wider than the dent; on a form that should bulge
             there, swell it a little afterwards.
   keep      true. Nothing within this stroke moves in the strokes below it, and clay just beside it moves less.
+            On thin clay add "through": true to hold both sides.
 
 Where it lands:
 
@@ -315,14 +316,32 @@ def brush(part, strokes, say):
         for s in strokes:
             clay, path, spots, by = apply(states[-1], s, kept, say)
             if by.any() and (place := wrong(part, clay)) is not None:
+                def works(change, kept):
+                    clay, _, _, by = apply(states[-1], {**s, **change}, kept, say)
+                    was, left = thinned(clay, by)
+                    return left >= was / 2 and wrong(part, clay) is None
+
+                def freed(some):
+                    """Whether the stroke works when these keeps above it hold the clay all the way through."""
+                    kept = []
+                    try:
+                        for before, k in zip(states, strokes[:len(landed)]):
+                            if k["does"] == "keep":
+                                apply(before, {**k, "through": k["through"] or k["name"] in some}, kept, say)
+                        return works({}, kept)
+                    except Unreadable:  # they hold all of it
+                        return False
+                shallow = [k["name"] for k in strokes[:len(landed)] if s["through"] and k["does"] == "keep" and not k["through"]]
+                if shallow and freed(shallow):
+                    shallow = next(([k] for k in shallow if len(shallow) > 1 and freed([k])), shallow)
+                    raise Unreadable(f"{s['where']} pushes the clay through itself near {say(place)}. "
+                                     f'The "keep" in {" and ".join(shallow)} holds only one side of the clay. Add "through": true there. Nothing was saved.')
                 deep = np.linalg.norm(np.subtract(*land(states[-1], s, False, say)), axis=1).min()
                 thin = not s["through"] and s["does"] == "move" and deep < 0.99 * s["wide"]
                 fix = [f'The clay is only {say(deep)} thick there. "through": true moves both sides together.'] if thin else []
                 for half in range(1, 7):
                     amount = s[s["does"]] / 2 ** half
-                    clay, _, _, by = apply(states[-1], {**s, s["does"]: amount}, kept, say)
-                    was, left = thinned(clay, by)
-                    if left >= was / 2 and wrong(part, clay) is None:
+                    if works({s["does"]: amount}, kept):
                         fix.append(f'"{s["does"]}": {f"{amount:g}" if s["does"] == "smooth" else say(amount)} works and keeps at least half the thickness.')
                         break
                 fix = " ".join(fix) or "Make it wider, or place it somewhere else."

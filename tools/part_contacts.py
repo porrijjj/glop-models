@@ -58,15 +58,21 @@ def on_face(points, a, b, c):
 
 
 def skin(solid):
-    """The solid with its own shapes merged, so no face buried inside it counts as its surface."""
-    once, twice, hollow = Manifold(), Manifold(), Manifold()
-    for shape in solid.decompose():
-        if shape.volume() < 0:
-            mesh = shape.to_mesh64()
-            hollow += Manifold(Mesh64(np.array(mesh.vert_properties), np.array(mesh.tri_verts[:, ::-1], order="C")))
-        else:
-            once, twice = once + shape, twice + (once ^ shape)
-    return once if hollow.is_empty() else once - (hollow - twice)  # a hollow in one shape can be filled by another
+    """The solid with its own shapes merged, so no face buried inside it counts as its surface. Clay is where there are more shapes than hollows."""
+    shapes = solid.decompose()
+    meshes = [shape.to_mesh64() for shape in shapes if shape.volume() < 0]
+    hollows = [Manifold(Mesh64(np.array(m.vert_properties), np.array(m.tri_verts[:, ::-1], order="C"))) for m in meshes]
+
+    def shared(some):
+        """Where at least one of them is, at least two, and so on, up to one more than there are hollows."""
+        levels = [Manifold()] * (len(hollows) + 1)
+        for shape in some:
+            for n, level in enumerate(levels):
+                if shape.is_empty():
+                    break
+                levels[n], shape = level + shape, level ^ shape
+        return levels
+    return sum((clay - hollow for clay, hollow in zip(shared(s for s in shapes if s.volume() > 0), shared(hollows))), Manifold())
 
 
 def corners(solid):
