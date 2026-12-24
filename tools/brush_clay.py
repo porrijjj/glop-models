@@ -329,12 +329,15 @@ def brush(part, strokes, say):
                         return False
                 keeps, deeper = [(before, k) for before, k in zip(states, strokes) if k["does"] == "keep"], []
                 shallow = [n for n, (_, k) in enumerate(keeps) if s["through"] and not k["through"]]
-                for before, k in keeps if shallow else []:
-                    apply(before, {**k, "through": True}, deeper, say)
+                try:
+                    for before, k in keeps if shallow else []:
+                        apply(before, {**k, "through": True}, deeper, say)
+                except Unreadable:  # that needs too many triangles
+                    shallow = []
                 if shallow and freed(shallow):
-                    for n in shallow:  # leave out every one it can do without
-                        fewer = [m for m in shallow if m != n]
-                        shallow = fewer if freed(fewer) else shallow
+                    # Leave out what it can do without, one at a time, until it needs all that are left.
+                    while fewer := next((some for n in shallow if len(shallow) > 1 and freed(some := [m for m in shallow if m != n])), None):
+                        shallow = fewer
                     raise Unreadable(f"{s['where']} pushes the clay through itself near {say(place)}. "
                                      f'The "keep" in {" and ".join(keeps[n][1]["name"] for n in shallow)} holds only one side of the clay. Add "through": true there. Nothing was saved.')
                 deep = np.linalg.norm(np.subtract(*land(states[-1], s, False, say)), axis=1).min()

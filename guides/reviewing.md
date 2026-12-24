@@ -14,7 +14,7 @@ A review must be independent: the reviewer neither made the files nor helped sha
 
 - **Hidden edges:** confirm which surface an outline belongs to; hair, fur and sleeves often conceal the body edge underneath.
 - **Poke-throughs:** inner layers poking through outer ones (like an arm through a sleeve) hide in plain clay; `tools/turnaround_sheet.py --colors` reveals them at once.
-- **Room to move:** for moving parts, inspect the pivot and space around it and picture the motion; fail anything that would clearly jam or cut through a neighbor under `fits-neighbors` on the whole asset, while exact clearance waits for later stages.
+- **Room to move:** for moving parts, inspect the pivot and space around it and picture the motion; under `fits-neighbors` on the whole asset, fail anything that would clearly jam or cut through a neighbor, while exact clearance waits for later stages.
 - **Volume through the turn:** clean front and side profiles can hide a flat or pinched turn. Trace one continuous edge like a jaw line, and watch where neighboring forms like the neck emerge.
 - **Flat facets:** in Blockout, visible flat facets on a smooth form count only if they change the shape you see, never as surface finish.
 - **Tool numbers are hints:** `tools/` (`--help` for options) makes turnarounds, overlays, cross sections (use `--around` on a whole asset so one join is large enough to inspect), contacts and file summaries. Numbers point where to look; your eye governs whether the model matches the reference.
