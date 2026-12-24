@@ -11,7 +11,7 @@ This skill structures 3D game asset work into stages with independent reviews an
 
 ## Where to start
 
-Read `area.json` for the asset types, tags, stages, validations and tools, and `core/README.md` for asset files, status rules, forks, comments and publishing the dashboard. Run any script in `tools/` with `--help` for usage.
+Read `area.json` for the asset types, tags, stages, validations and tools, and `core/README.md` for asset files, status rules, forks, comments and publishing the dashboard. An asset's `tags` in `asset.json` (one required **Reference set** tag, plus optional technique tags and `multi-part`) pick the matching rules and suggested tools (suggestions, never bans). Run any script in `tools/` with `--help` for usage.
 
 Read only the guide for your current task:
 
