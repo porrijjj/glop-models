@@ -44,7 +44,7 @@
       "id": "reference",
       "name": "Reference",
       "goal": "Gather the reference images that govern the asset's shape, with well-separated sides and close views of distinct parts whenever available. Any source works, including photos, drawings, existing models or generated images, plus web links for mood, footage or further looking.",
-      "done": "The Reference set tag matches the saved construction images that govern the whole asset's proportions. Designed subjects commit to one design across views (with any minor conflict settled in notes while remaining views still cover every requested feature); unrelated views of a natural subject are grouped by individual of similar age and frame with leading images noted per feature; single views mark hidden sides and depth as guesses. Construction images are saved files (links are for mood, footage or further looking), user-supplied originals outrank generated or edited views, every image records its tools and sources, and anything unseen is written down as a guess.",
+      "done": "The Reference set tag matches the saved construction images that govern the whole asset's proportions. Designed subjects commit to one design across views (with any minor conflict settled in notes while remaining views still cover every requested feature); unrelated views of a natural subject are grouped by individual of similar age and frame with leading images noted per feature; single views record hidden sides and depth as chosen guesses concrete enough to model from. Construction images are saved files (links are for mood, footage or further looking), user-supplied originals outrank generated or edited views, every image records its tools and sources, and anything unseen is written down as a chosen guess.",
       "holds": "several",
       "links": true
     },
@@ -142,7 +142,7 @@
     {
       "id": "single-view",
       "name": "Single view",
-      "about": "Only one view of the subject, so that view is compared directly while depth and hidden sides are recorded as guesses. Choose Turnaround views, Angled views or Unrelated views whenever two or more views set the whole asset's proportions.",
+      "about": "Only one view of the subject, so that view is compared directly while depth and hidden sides are recorded as chosen guesses a modeler can shape. Choose Turnaround views, Angled views or Unrelated views whenever two or more views set the whole asset's proportions.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -199,7 +199,7 @@
     {
       "id": "references-agree",
       "name": "References fit and agree",
-      "proves": "The reviewer confirms the reference set matches the construction images and fits the subject: one design or subject agrees across views in proportions and joins after any noted overrides, unrelated views of a natural subject come from comparable individuals with leading images noted per feature, and single views record depth and hidden sides as guesses. Any generated or edited view is compared against user-supplied originals (which always win), traced for one-sided features by the subject's own left and right, and compared against real photos for real subjects.",
+      "proves": "The reviewer confirms the reference set matches the construction images and fits the subject: one design or subject agrees across views in proportions and joins after any noted overrides, unrelated views of a natural subject come from comparable individuals with leading images noted per feature, and any unseen sides or depths (especially in single views) are written as chosen, believable guesses concrete enough to model from. Any crop, generated view or edited view is compared against user-supplied originals (which always win), traced for one-sided features by the subject's own left and right, and compared against real photos for real subjects.",
       "types": [
         "static-mesh",
         "skeletal-mesh"

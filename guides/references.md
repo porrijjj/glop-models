@@ -4,50 +4,60 @@ Read `area.json` for Reference validations. Any source works: photos, drawings, 
 
 ## Choose the reference set
 
-Put exactly one **Reference set** tag in `tags` in `asset.json` (required before any Blockout can be approved; see `area.json` for the options) matching the final **Construction** pictures that govern the whole asset's proportions; one part with better pictures does not change it. If the set changes (such as loose photos turned into a generated turnaround, or a design picture made for an invented creature), update the tag.
+Put one **Reference set** tag in `tags` in `asset.json` (required before Blockout approval; see `area.json`) for the final **Construction** pictures that set the whole asset's proportions. One part with better pictures does not change it; if the set changes (loose photos turned into a generated turnaround, or a design picture made for an invented creature), update the tag.
 
-| Reference set | Line up | Measure | Do not trust | Conflict winner |
+| Reference set | Line up | Measure | Watch out for | Conflict winner |
 | --- | --- | --- | --- | --- |
-| **Turnaround views** (`turnaround-views`) | Outlines over each other (`tools/reference_overlay.py`). | Two or more straight views (such as front and side, front and back, or side and top) set matching sizes; weigh planes between views by eye. | Exact pixel fit on generated sheets; trust a fault only when nearby angles agree. | `notes.md` names which view wins each size; user originals win over derivatives. |
-| **Angled views** (`angled-views`) | Match camera on firm landmarks spread in width, height and depth (never ear tips, fur edges or eyelids); leave any doubtful feature out of the fit. | Outlines and proportions after matching the camera; hold one photo or a few points out of the fit to confirm it. | Depth from two photos at almost the same angle; pose differences read as shape. | Clearest firm-landmark views; user originals win over derivatives. |
-| **Unrelated views** (`unrelated-views`) | Group by individual of similar age and frame; several shots of one individual count as one source. | Distances relative to one steady length and curves between two points (`tools/shape_comparison.py`); keep shared traits that still hold when any one individual is left out. | Averaged shapes, majority votes across differing photos, or one individual's outline as target; finds shared traits and gross faults, never exact likeness. | `notes.md` names which picture leads each feature. |
-| **Single view** (`single-view`) | Direct outline overlay (`tools/reference_overlay.py`); if taken at an angle, match the camera first. | Visible outline, landmarks and curves in that view. | Unseen sides or guessed depth without inspecting believability all around. | That one picture; hidden sides and depth are recorded guesses. |
+| **Turnaround views** (`turnaround-views`) | Direct overlay (`tools/reference_overlay.py`) | 2+ straight views; planes by eye | Exact pixel fit on generated sheets | `notes.md` per size |
+| **Angled views** (`angled-views`) | Match camera on firm landmarks | Outlines, once the camera fits | Depth from two nearly equal angles; pose read as shape | Clearest firm-landmark views |
+| **Unrelated views** (`unrelated-views`) | Group by individual (similar age, frame) | Relative spans and curves (`tools/shape_comparison.py`) | Averages, votes, single outline, camera limits | `notes.md` leads |
+| **Single view** (`single-view`) | Overlay (match camera first if angled) | Visible outline, landmarks, curves | Unseen sides, guessed depth | That picture; chosen guesses |
+
+- **Turnaround views:** straight pairs (front and side, front and back, or side and top) set matching sizes. Trust a fault on a generated sheet only when nearby angles agree.
+- **Unrelated views:** keep only traits that still hold when any one individual is left out; this catches shared traits and gross faults, never exact likeness.
+- **Camera perspective:** nearer parts look larger, a slightly turned body looks wider, and widths on a turned or angled form look narrower. Note such limits beside each lead, and allow for angle narrowing when sizing against turned or angled pictures.
 
 ## Gather images
 
-1. **Cover every distinct part and join.** Collect sharp images at usable scale for parts that look or move differently, showing joins, openings and fittings clearly, plus a bare view without fur, hair or clothes when available.
+1. **Cover parts and joins.** Collect sharp views for each part that looks or moves differently, showing joins, openings and fittings clearly, plus a bare view without clothes, hair or fur when available. Prefer plain standing or resting side, front and back views over motion shots (moving or turned shots are fine when noted). Never refuse a supplied picture that is too small for how close the camera gets; tell the user and note what it settles and what is a guess.
 2. **Label each image's use:**
-   - **Vibe:** style and mood only. Never sets proportions.
+   - **Vibe:** style and mood only; never sets proportions.
    - **Generation:** inputs passed to an image generator.
    - **Construction:** primary views the model is shaped from and validated against.
-   Add one short line explaining inclusion whenever a role is not obvious. **Construction** pictures must be saved files; web links (`{"link": "https://...", "name": "..."}` in `asset.json`) can change unseen, so use links only for **Vibe**, footage and further looking.
-3. **Commit to one design, or group comparable individuals.** For designed subjects (including invented creatures borrowing features from different animals), commit to one design before Blockout and put clearly different designs in **Vibe**. Leave a conflict to `notes.md` only when it is small and settled clearly while the remaining views still cover every requested feature (crop or replace a bad view on a sheet). For natural subjects built from **Unrelated views**, gather comparable individuals of similar age and frame and note which picture leads each feature.
-4. **User originals win.** A picture the user supplied outranks every picture made from it.
-5. **Existing 3D models and scans.** Render the views you need. If the model is this design, its views are exact (to change an existing model, see "Changing an existing asset" in `guides/making.md`); if it is another subject, use it only to explain anatomy or structure.
-6. **Track true sources and unknowns.** Crops, mirrors and separate views cut from one sheet count as one source, as do several photos of one individual. Record any surface or join hidden from every image as a guess.
-7. **Hand in file info and `notes.md`.** Put the chosen **Reference set** tag in `tags` and record what made each image (`tools`) and any outside material (`sources`) in `asset.json`. Put each image's use, conflicts, leading features and guesses in one `notes.md` beside the images.
+   Add a short line when a role is not obvious. Save **Construction** pictures as files; web links (`{"link": "https://...", "name": "..."}`) can change unseen, so use them only for **Vibe**, footage and further looking.
+3. **Commit to one design, or group comparable individuals.**
+   - *Designed subjects* (including invented creatures): commit to one design before Blockout and put different designs in **Vibe**. Leave only small conflicts to `notes.md` while remaining views cover every requested feature (crop or replace bad views).
+   - *Natural subjects* (**Unrelated views**): group comparable individuals of similar age and frame (matching time, place or markings suggest one; when unsure, count them as one and say so; estimating age by eye is fine if noted). Name leads for big proportions first (animal: head size, body and leg length, chest and waist, widths, tail; same idea for a plant), then smaller features.
+4. **User originals win.** A user-supplied picture outranks every picture made from it. If it has an odd or impossible detail (such as a flap crossing opposite ways above and below a belt, or a part ending in nothing), note it and say how to shape it.
+5. **Existing 3D models and scans.** Render needed views: exact if this design (to change an existing model, see `guides/making.md`), anatomy or structure only if another subject.
+6. **Track true sources.** Crops, mirrors, views cut from one sheet, and several shots of one individual each count as one source.
+7. **Write chosen guesses.** For unseen sides, depths or joins needed for the asset's volumes and joins (tiny hidden details can wait), write one chosen shape a modeler can follow, sized against something visible (such as "nose sticks out half an eye width") and noting what mirrors the visible side. Chosen sizes must fit each other and the visible outline (never size an inner part thicker than what wraps it, or shift heights off the picture); the maker or user can revise any guess later.
+
+   A single view easily leaves a face's brow, nose, lips, chin and back of the head with hair, a body's chest, back, belly, seat and backs of clothes, or the back of a machine or animal open; unrelated views without straight front, back or top shots leave widths open.
+8. **Hand in `asset.json` and `notes.md`.** Record `tools` and `sources` per image in `asset.json`. Put roles, conflicts, leads, guesses and written lengths (naming both endpoints so someone else can measure the same span) in one `notes.md` beside the images.
 
 ## Generating images
 
-Confirm whether your own tools can make images under your current plan, and use them if they can. Otherwise gather photos, drawings or existing models, or draw views in code, unless the user picks another generator.
+Use your own image tools if your current plan includes them; otherwise gather photos, drawings or models, or draw views in code, unless the user picks another generator.
 
 - Request all needed angles in the first prompt so views stay consistent.
-- When editing an image, attach it directly and describe only the single change wanted in one or two sentences; for retries, return to the original so errors do not compound.
-- **Use the subject's own left and right, never the picture's.** From the front, their left is on our right; from behind, on our left; facing our left shows their left side, and facing our right shows their right side. Use this when prompting and when tracing a one-sided feature across views.
+- When editing an image, attach it directly and describe only the single change in one or two sentences; for retries, return to the original so errors do not compound.
+- **Use the subject's own left and right, never the picture's.** From the front, their left is on our right; from behind, on our left; facing our left shows their left side, and facing our right shows their right side. Use this when prompting and tracing one-sided features across views.
 
 ## Review references
 
-A review must be independent: the reviewer neither gathered nor edited the images. Look at the pictures before reading `notes.md`, then confirm `references-agree` (in `area.json`):
+A review must be independent: the reviewer neither gathered nor edited the images. Open all listed pictures first, before reading `notes.md` or descriptions in `asset.json`, then confirm `references-agree` (in `area.json`):
 
-- Does the **Reference set** tag in `asset.json` fit the **Construction** pictures that govern the whole asset's proportions, and are all **Construction** pictures saved files (never web links)?
-- Do the pictures meet that set's rule: agreeing on one design or subject across views in proportions and joins (setting aside noted minor overrides while enough views remain), grouping comparable individuals with leading features noted for **Unrelated views**, or recording hidden sides and depth as guesses for **Single view**?
+- Does the **Reference set** tag fit the **Construction** pictures governing whole-asset proportions, are they saved files (never links), and do they meet that set's rules?
+- Are guesses chosen, believable, concrete enough to model from, and consistent with each other and the visible outline?
 - Inspect joins, openings and fittings up close: can a maker tell what connects to what, and how?
-- Compare every generated or edited view against any user-supplied original (the user's picture wins), trace one-sided features by the subject's own left and right, and compare generated real subjects against real photos.
-- Does `asset.json` list `tools` and `sources` for every picture, with use, conflicts, leading features and guesses in `notes.md`? A note that describes a picture wrongly is a fault, never a guess; setting a picture aside on purpose is fine unless too little remains.
+- Compare every crop, generated or edited view against user originals (crops match, user wins), trace one-sided features by the subject's own left and right, and compare generated real subjects with real photos.
+- Do `asset.json` (`tools`, `sources`) and `notes.md` (roles, conflicts, leads, guesses) match the pictures? A wrong description is a fault, never a guess; setting a picture aside on purpose is fine unless too little remains.
 
-Require changes whenever a fault would make a maker model the wrong shape or invent one; minor slips nobody would copy into clay go in the review text. For every fault, record which picture, where in it, what is wrong, what it would lead to in clay, whether `notes.md` covers it, and the smallest fix. After a new revision, inspect the new pictures first, then read the earlier review and confirm every named fault is gone.
+Require changes when a fault would make a maker model the wrong shape or invent one; put minor slips in the review text. For each fault, record the picture, place, error, clay impact, whether `notes.md` covers it, and the smallest fix. After a revision, inspect new pictures first, then read the earlier review and confirm every named fault is gone.
 
 ## Landmarks and matching
 
-1. **Trace named landmarks and match angled cameras.** Name firm points (nose tip, chin, eye corners) and lines (jaw, brow, eye socket, cheek), trace the same ones on the reference and the model, and compare how the lines curve, not only where points land. To match an angled camera (including an angled **Single view**), adjust `--yaw`, `--elevation`, `--roll`, `--fov` and two `--spot` pairs in `tools/reference_overlay.py` until firm landmarks meet, or use any other camera matching; use `tools/shape_comparison.py` for relative distances and outer outline curves between two points.
-2. **Pose is not shape.** When a photo's pose differs from the model's, fit and compare part by part or on a posed copy. Never bend the neutral model to match a photo. Numbers show where to inspect; visual likeness governs.
+1. **Trace named landmarks.** Name firm points (nose tip, chin, eye corners) and lines (jaw, brow, eye socket, cheek), trace them on the reference and the model, and compare how the lines curve, not only where points land. Use `tools/shape_comparison.py` for relative distances and outer outline curves between two points.
+2. **Match angled cameras.** For **Angled views** or an angled **Single view**, adjust `--yaw`, `--elevation`, `--roll`, `--fov` and two `--spot` pairs in `tools/reference_overlay.py` until firm landmarks spread across width, height and depth meet (never ear tips, fur edges or eyelids), or use any other camera matching. Leave any doubtful feature out of the fit, and hold one photo or a few points out to confirm it.
+3. **Pose is not shape.** When a photo's pose differs from the model's, fit and compare part by part or on a posed copy. Never bend the neutral model to match a photo. Numbers show where to inspect; visual likeness governs.
