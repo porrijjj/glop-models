@@ -156,11 +156,15 @@ class Clay:
         """Straight in from places on these faces, where the clay ends and in which face. NaN where that is farther than about `most`."""
         corners, ends, other = self.points[self.faces], np.full((len(rows), 3), np.nan), np.zeros(len(rows), int)
         close = np.flatnonzero(((corners.max(1) > spots.min(0) - most) & (corners.min(1) < spots.max(0) + most)).all(1))
+        middle = corners[close].mean(1)
+        size = 1.01 * ((corners[close] - middle[:, None]) ** 2).sum(2).max(1)
         for i, (way, spot) in enumerate(zip(unit(facing(self.points, self.faces[rows])), spots)):
             axes = np.column_stack([*np.linalg.svd(way[None])[2][1:], way])
-            high, face = cast(corners[close] @ axes, (spot @ axes)[:2])
+            off = middle - spot
+            by = close[(off ** 2).sum(1) - (off @ way) ** 2 <= size]  # the line can only go through these
+            high, face = cast(corners[by] @ axes, (spot @ axes)[:2])
             for k in np.flatnonzero(high < spot @ way - 1e-6 * most)[:1]:
-                ends[i], other[i] = spot + (high[k] - spot @ way) * way, close[face[k]]
+                ends[i], other[i] = spot + (high[k] - spot @ way) * way, by[face[k]]
         return ends, other
 
     def outward(self, faces, wide):
