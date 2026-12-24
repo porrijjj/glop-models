@@ -125,7 +125,21 @@
         "part"
       ],
       "required": true,
-      "evidence": true
+      "evidence": true,
+      "files": [
+        {
+          "path": "explained/references-agree.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/ref-agree-and-flip.png",
+          "name": "Matching vs flipped scarf"
+        },
+        {
+          "path": "explained/ref-missing-views.png",
+          "name": "Front only vs all sides"
+        }
+      ]
     },
     {
       "id": "looks-like-reference",
@@ -143,7 +157,21 @@
         "part"
       ],
       "required": true,
-      "evidence": true
+      "evidence": true,
+      "files": [
+        {
+          "path": "explained/looks-like-reference.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/looks-good-and-off.png",
+          "name": "Good vs off proportions"
+        },
+        {
+          "path": "explained/looks-same-height-wrong-feel.png",
+          "name": "Same box, shifted mass"
+        }
+      ]
     },
     {
       "id": "holds-through-turn",
@@ -161,7 +189,21 @@
         "part"
       ],
       "required": true,
-      "evidence": true
+      "evidence": true,
+      "files": [
+        {
+          "path": "explained/holds-through-turn.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/turn-good-and-bad.png",
+          "name": "Round vs boxy turn"
+        },
+        {
+          "path": "explained/turn-surprise-angles.png",
+          "name": "Raised and back angles"
+        }
+      ]
     },
     {
       "id": "closed-surface",
@@ -179,7 +221,21 @@
         "part"
       ],
       "required": true,
-      "evidence": true
+      "evidence": true,
+      "files": [
+        {
+          "path": "explained/closed-surface.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/closed-good-and-broken.png",
+          "name": "Closed vs broken surface"
+        },
+        {
+          "path": "explained/closed-thin-sheet-closeup.png",
+          "name": "Thick vs paper-thin scarf"
+        }
+      ]
     },
     {
       "id": "plain-clay",
@@ -197,7 +253,17 @@
         "part"
       ],
       "required": true,
-      "evidence": true
+      "evidence": true,
+      "files": [
+        {
+          "path": "explained/plain-clay.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/clay-plain-and-painted.png",
+          "name": "Plain vs painted clay"
+        }
+      ]
     },
     {
       "id": "fits-neighbors",
@@ -217,7 +283,21 @@
         "whole"
       ],
       "required": true,
-      "evidence": true
+      "evidence": true,
+      "files": [
+        {
+          "path": "explained/fits-neighbors.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/neighbors-good-and-bad.png",
+          "name": "Clean vs poor fit"
+        },
+        {
+          "path": "explained/neighbors-slice.png",
+          "name": "Gap and buried overlap"
+        }
+      ]
     }
   ],
   "tools": [
@@ -232,7 +312,21 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/build_clay.py SOURCE.json --out MODEL.glb"
+      "run": "python tools/build_clay.py SOURCE.json --out MODEL.glb",
+      "files": [
+        {
+          "path": "explained/clay-from-shapes.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/clay-shapes-to-penguin.png",
+          "name": "Shapes to blended clay"
+        },
+        {
+          "path": "explained/clay-soft-and-hard.png",
+          "name": "Soft blend and hard cut"
+        }
+      ]
     },
     {
       "id": "clay-brush",
@@ -245,7 +339,25 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/brush_clay.py MODEL.glb STROKES.json --out NEW.glb --show strokes.png"
+      "run": "python tools/brush_clay.py MODEL.glb STROKES.json --out NEW.glb --show strokes.png",
+      "files": [
+        {
+          "path": "explained/clay-brush.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/brush-belly-before-after.png",
+          "name": "Belly before and after"
+        },
+        {
+          "path": "explained/brush-falloff-and-reach.png",
+          "name": "Soft fade and reach"
+        },
+        {
+          "path": "explained/brush-cannot-fix-boxy.png",
+          "name": "Rounder, but lumpy"
+        }
+      ]
     },
     {
       "id": "turnaround-sheet",
@@ -258,7 +370,21 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/turnaround_sheet.py MODEL.glb --angle YAW ELEVATION --out turnaround.png"
+      "run": "python tools/turnaround_sheet.py MODEL.glb --angle YAW ELEVATION --out turnaround.png",
+      "files": [
+        {
+          "path": "explained/turnaround-sheet.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/turnaround-penguin.png",
+          "name": "Full turnaround sheet"
+        },
+        {
+          "path": "explained/turnaround-flipped-closeup.png",
+          "name": "Flipped faces in red"
+        }
+      ]
     },
     {
       "id": "reference-overlay",
@@ -271,7 +397,21 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png"
+      "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png",
+      "files": [
+        {
+          "path": "explained/reference-overlay.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/overlay-real-catch.png",
+          "name": "Model over reference"
+        },
+        {
+          "path": "explained/overlay-two-spots.png",
+          "name": "Whole fit vs two spots"
+        }
+      ]
     },
     {
       "id": "depth-map",
@@ -284,7 +424,25 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/depth_map.py MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png"
+      "run": "python tools/depth_map.py MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png",
+      "files": [
+        {
+          "path": "explained/depth-map.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/depth-real-catch.png",
+          "name": "Sunken belly"
+        },
+        {
+          "path": "explained/depth-false-marks.png",
+          "name": "False marks on good clay"
+        },
+        {
+          "path": "explained/depth-after-edit.png",
+          "name": "Before and after edit"
+        }
+      ]
     },
     {
       "id": "cross-sections",
@@ -297,7 +455,21 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/cross_sections.py MODEL.glb --out sections.png"
+      "run": "python tools/cross_sections.py MODEL.glb --out sections.png",
+      "files": [
+        {
+          "path": "explained/cross-sections.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/sections-penguin.png",
+          "name": "Slice guide and cuts"
+        },
+        {
+          "path": "explained/sections-faults.png",
+          "name": "Overlap, gap and hole"
+        }
+      ]
     },
     {
       "id": "file-summary",
@@ -310,7 +482,21 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/file_summary.py MODEL.glb --out summary.png"
+      "run": "python tools/file_summary.py MODEL.glb --out summary.png",
+      "files": [
+        {
+          "path": "explained/file-summary.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/summary-clean.png",
+          "name": "Clean summary"
+        },
+        {
+          "path": "explained/summary-faulty.png",
+          "name": "Faulty summary"
+        }
+      ]
     }
   ],
   "approval": {
