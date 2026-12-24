@@ -123,6 +123,36 @@ def cut_planes(parts, axes, yaw, places, low, high):
     return key
 
 
+def cut_picture(parts, camera, at, paint, numbers=False):
+    """One cut through the parts on a grid, the ends of every opening in it in pixels, and whether parts overlap."""
+    axes, reach, big = camera.axes(), camera.height, SIZE * 2
+    middle, grid = np.array(camera.center) @ axes[:, :2], step(reach)
+
+    def pixels(xy):
+        return (xy - middle) / reach * [big, -big] + big / 2
+    tile = Image.new("RGB", (big, big), "white")
+    pen = ImageDraw.Draw(tile)
+    for i in range(-20, 21):
+        x, y = pixels(np.round(middle / grid) * grid + i * grid)
+        pen.line([(x, 0), (x, big)], "#e6e8ea", 2)
+        pen.line([(0, y), (big, y)], "#e6e8ea", 2)
+    cuts = [cut(p, axes, at) for p in parts]
+    gaps = [openings(lines) for lines in cuts]
+    cuts, loose = [pixels(lines) for lines in cuts], pixels(np.concatenate(gaps))
+    insides = [filled(np.concatenate([lines, pixels(gap)]), big, big) for lines, gap in zip(cuts, gaps)]
+    for color, inside in zip(paint, insides):
+        tile.paste(color, mask=Image.fromarray(inside * np.uint8(110)))
+    shared = np.sum(insides, 0) > 1
+    tile.paste(INK, mask=Image.fromarray(shared * np.uint8(150)))
+    for color, lines in zip(paint, cuts):
+        for (a, b) in lines:
+            pen.line([tuple(a), tuple(b)], color, 4)
+    tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
+    if numbers:
+        ruler(tile, camera, lines=False)
+    return tile, loose / 2, shared.any()
+
+
 def cross_sections(args, parts):
     size = np.subtract(*bounds(parts)[::-1])
     across = args.across or max(FACING, key=lambda a: size["xyz".index(a)])
@@ -145,45 +175,22 @@ def cross_sections(args, parts):
         names = [length(p, digits) for p in places]
         if len(set(names)) == len(set(places)):
             break
-    grid = step(reach)
-    big, paint = SIZE * 2, colors(len(parts))
-
-    def pixels(xy):
-        return (xy - middle) / reach * [big, -big] + big / 2
+    paint, camera = colors(len(parts)), Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach)
 
     overlap, opened, ringed, tiles = False, 0, False, []
     for number, (at, name) in enumerate(zip(places, names), 1):
-        tile = Image.new("RGB", (big, big), "white")
-        pen = ImageDraw.Draw(tile)
-        for i in range(-20, 21):
-            x, y = pixels(np.round(middle / grid) * grid + i * grid)
-            pen.line([(x, 0), (x, big)], "#e6e8ea", 2)
-            pen.line([(0, y), (big, y)], "#e6e8ea", 2)
-        cuts = [cut(p, axes, at) for p in parts]
-        gaps = [openings(lines) for lines in cuts]
-        cuts, loose = [pixels(lines) for lines in cuts], pixels(np.concatenate(gaps))
-        insides = [filled(np.concatenate([lines, pixels(gap)]), big, big) for lines, gap in zip(cuts, gaps)]
-        for color, inside in zip(paint, insides):
-            tile.paste(color, mask=Image.fromarray(inside * np.uint8(110)))
-        shared = np.sum(insides, 0) > 1
-        overlap |= shared.any()
-        tile.paste(INK, mask=Image.fromarray(shared * np.uint8(150)))
-        for color, lines in zip(paint, cuts):
-            for (a, b) in lines:
-                pen.line([tuple(a), tuple(b)], color, 4)
-        tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
-        if args.ruler:
-            ruler(tile, Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach), lines=False)
+        tile, loose, shared = cut_picture(parts, camera, at, paint, args.ruler)
+        overlap |= shared
         if len(loose):
             opened += 1
-            rings = np.linspace(loose[:, 0], loose[:, 1], 20) / 2
+            rings = np.linspace(loose[:, 0], loose[:, 1], 20)
             for ring in rings.transpose(1, 0, 2):
                 mark(tile, ring)
             ringed |= ((rings >= 0) & (rings <= SIZE)).all(2).any()
         tiles.append((tile, (f"{number}.  {name}, open", TROUBLE) if len(loose) else f"{number}.  {name}"))
 
     way = f"facing {angle(yaw, elevation)}" if args.facing else f"across {across}"
-    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(grid)}{', numbers are meters' * args.ruler}."
+    about = f"{len(places)} {'cut' if len(places) == 1 else 'cuts'} {way}. {words}One scale. Grid squares are {length(step(reach))}{', numbers are meters' * args.ruler}."
     notes = [about + (" Dark shading marks overlapping parts." if overlap else "")]
     if opened:
         where = "Rings mark where the outline breaks." if ringed else "The outline breaks outside this close-up."

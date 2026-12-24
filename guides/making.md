@@ -6,7 +6,7 @@ Read `area.json` for Blockout validations. Any 3D modeling tool works if its exp
 
 ## Before shaping
 
-1. **Set type, tag and parts in `asset.json`.** Choose the asset's type, add the `multi-part` tag when it has parts, and list each part that moves or is made separately. Each part hands in its own file (`--only` in `build_clay.py`), and the whole asset hands in one file with all its parts in place so their fit is reviewed together. A one-part asset needs no parts listed.
+1. **Set type, tag and parts in `asset.json`.** Choose the asset's type, add the `multi-part` tag when it has parts, and list each part made or moved separately. Each part hands in its own file (`--only` in `build_clay.py`); join them with `tools/join_parts.py` into one file for the whole asset so their fit is reviewed together. A one-part asset lists no parts.
 2. **Start in a relaxed, even pose** ready for rigging.
 3. **Shape bare volume first**, before clothes, hair or fur. Make rigid accessories like a sword separate parts.
 
@@ -20,4 +20,4 @@ Read `area.json` for Blockout validations. Any 3D modeling tool works if its exp
 
 ## Before handoff
 
-Save working exports under `live` while iterating so they appear on the dashboard. Before handoff, run `tools/` (`--help` for options) for turnarounds, overlays, cross sections and surface closure. When the outline matches, `tools/depth_map.py` can hint at interior volume faults, though even a matching model shows false marks; put more trust in marks that move or fade after an edit and inspect them from another angle. Numbers show where to look; fix what looks wrong to the eye, then hand in for independent review.
+Save working exports under `live` so they appear on the dashboard. Before handoff, run `tools/` (`--help` for options) for turnarounds, overlays, cross sections and surface closure; with several parts, also run part contacts and per-part turnaround colors to spot pokethroughs. When the outline matches, `tools/depth_map.py` hints at interior volume faults, though matching clay still shows false marks; trust marks that move or fade after an edit and inspect another angle. Numbers point where to look; fix what looks wrong to the eye, then hand in for independent review.

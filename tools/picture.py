@@ -11,7 +11,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from model import Unreadable, bounds, read, spread
 
@@ -110,16 +110,18 @@ def fragments(xy, faces, size):
         yield f[i], y[i] * size[0] + x, slope[i] * (x[:, None] + 0.5) + start[i]
 
 
-def draw(parts, camera, size, crop=None):
+def draw(parts, camera, size, crop=None, paint=None):
     """The clay on a clear background. Faces seen from behind are red.
 
-    `size` is the whole picture. `crop` is left, top, zoom, width and height of the area to draw.
+    `size` is the whole picture. `crop` draws a piece of it larger: where the piece starts in the whole picture (left and top),
+    how many times larger, and the width and height of the finished picture, after zooming. `paint` has a color for every part.
     """
     left, top, zoom, w, h = crop or (0, 0, 1, *size)
     w, h, zoom = round(w * SMOOTH), round(h * SMOOTH), zoom * SMOOTH
     axes = camera.axes()
     nearest, color = np.full(w * h, -np.inf), np.zeros((w * h, 4))
-    for part in parts:
+    for number, part in enumerate(parts):
+        tint = np.divide(ImageColor.getrgb(paint[number]), CLAY) if paint else 1
         xyz = camera.project(part.points, size)
         xyz[:, :2] = (xyz[:, :2] - [left, top]) * zoom
         a, b, c = xyz[part.faces][:, :, :2].transpose(1, 0, 2)
@@ -132,7 +134,7 @@ def draw(parts, camera, size, crop=None):
             f, pixel, weight = f[seen], pixel[seen], weight[seen]
             n = np.einsum("ij,ijk->ik", weight, part.shading[f]) @ axes
             n /= np.maximum(np.linalg.norm(n, axis=1), 1e-30)[:, None]
-            color[pixel, :3] = np.where(behind[f][:, None], (217, 45, 32), shade(n))
+            color[pixel, :3] = np.where(behind[f][:, None], (217, 45, 32), np.minimum(shade(n) * tint, 255))
             color[pixel, 3] = 255
     picture = Image.fromarray(color.reshape(h, w, 4).round().astype("u1"), "RGBA")
     return picture.resize((round(w / SMOOTH), round(h / SMOOTH)), Image.Resampling.BOX)
@@ -265,7 +267,7 @@ def page(title, notes, rows):
     gap, line = 14, 22
     rows = [[(p, *(c if isinstance(c, tuple) else (c, INK))) for p, c in row] for row in rows]
     widths = [[max(p.width, round(font(14, text).getlength(text))) for p, text, _ in row] for row in rows]
-    wide = max(700, *[sum(w) + gap * (len(w) - 1) for w in widths])
+    wide = max([700, *[sum(w) + gap * (len(w) - 1) for w in widths]])
     words = [(title, INK, 20)]
     for note in notes:
         text, color = note if isinstance(note, tuple) else (note, QUIET)
@@ -285,6 +287,23 @@ def page(title, notes, rows):
             x += width + gap
         y += max(p.height for p, *_ in row) + line + gap
     return sheet
+
+
+def legend(names, paint, wide):
+    """Every name after a square of its color, side by side."""
+    kind, places, x, y = font(14, "".join(names)), [], 0, 0
+    for name in names:
+        long = 20 + round(kind.getlength(name))
+        if x and x + long > wide:
+            x, y = 0, y + 22
+        places.append((x, y))
+        x += long + 18
+    key = Image.new("RGB", (wide, y + 22), PAPER)
+    pen = ImageDraw.Draw(key)
+    for name, color, (x, y) in zip(names, paint, places):
+        pen.rectangle([x, y + 3, x + 13, y + 16], color)
+        pen.text((x + 20, y + 15), name, INK, kind, "ls")
+    return key
 
 
 def in_rows(things, count):

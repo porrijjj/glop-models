@@ -362,7 +362,7 @@
     {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
-      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath and flipped faces in red. Use it to inspect overall volume, symmetry, detail spots and face direction.",
+      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath, flipped faces in red and optional per-part colors. Use it to inspect overall volume, symmetry, detail spots, face direction and where parts poke through each other.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -468,6 +468,59 @@
         {
           "path": "explained/sections-faults.png",
           "name": "Overlap, gap and hole"
+        }
+      ]
+    },
+    {
+      "id": "join-parts",
+      "name": "Join parts",
+      "use": "Combines separate part files into one model file, naming each part after its file and leaving the clay untouched. Use it to hand in the whole multi-part asset in one file.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "stages": [
+        "blockout"
+      ],
+      "tags": [
+        "multi-part"
+      ],
+      "run": "python tools/join_parts.py PART.glb OTHER.glb --out WHOLE.glb",
+      "files": [
+        {
+          "path": "explained/join-parts.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/join-penguin.png",
+          "name": "Separate parts and the joined file"
+        }
+      ]
+    },
+    {
+      "id": "part-contacts",
+      "name": "Part contacts",
+      "use": "Finds every place where parts overlap, touch or almost touch, says how deep or wide each is, and shows it up close and sliced open. Use it to compare contacts and gaps against the reference; it only measures, leaving the verdict to the reviewer.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/part_contacts.py MODEL.glb --out contacts.png",
+      "files": [
+        {
+          "path": "explained/part-contacts.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/contacts-penguin.png",
+          "name": "Contacts up close and cut open"
+        },
+        {
+          "path": "explained/contacts-colors.png",
+          "name": "One color per part"
         }
       ]
     },
