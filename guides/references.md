@@ -14,8 +14,8 @@ Put one **Reference set** tag in `tags` in `asset.json` (required before Blockou
 | **Single view** (`single-view`) | Overlay (match camera first if angled) | Visible outline, landmarks, curves | Unseen sides, guessed depth | That picture; chosen guesses |
 
 - **Turnaround views:** straight pairs (front and side, front and back, or side and top) set matching sizes. Trust a fault on a generated sheet only when nearby angles agree.
-- **Unrelated views:** keep only traits that still hold when any one individual is left out; this catches shared traits and gross faults, never exact likeness.
-- **Camera perspective:** nearer parts look larger, a slightly turned body looks wider, and widths on a turned or angled form look narrower. Note such limits beside each lead, and allow for angle narrowing when sizing against turned or angled pictures.
+- **Unrelated views:** keep only traits that still hold when any one individual is left out; this catches shared traits and gross faults, never exact likeness. Use `tools/reference_overlay.py` for side-by-side renders from a matched camera (ignore its outline overlay).
+- **Camera perspective:** nearer parts look larger, a slightly turned body looks wider, and widths on a turned or angled form look narrower. Note such limits beside each lead, and allow for angle narrowing when sizing.
 
 ## Gather images
 
@@ -28,7 +28,7 @@ Put one **Reference set** tag in `tags` in `asset.json` (required before Blockou
 3. **Commit to one design, or group comparable individuals.**
    - *Designed subjects* (including invented creatures): commit to one design before Blockout and put different designs in **Vibe**. Leave only small conflicts to `notes.md` while remaining views cover every requested feature (crop or replace bad views).
    - *Natural subjects* (**Unrelated views**): group comparable individuals of similar age and frame (matching time, place or markings suggest one; when unsure, count them as one and say so; estimating age by eye is fine if noted). Name leads for big proportions first (animal: head size, body and leg length, chest and waist, widths, tail; same idea for a plant), then smaller features.
-4. **User originals win.** A user-supplied picture outranks every picture made from it. If it has an odd or impossible detail (such as a flap crossing opposite ways above and below a belt, or a part ending in nothing), note it and say how to shape it.
+4. **User originals win.** A user-supplied picture outranks every picture made from it. Note any odd or impossible detail (like a flap crossing opposite ways above and below a belt, or a part ending in nothing) and say how to shape it.
 5. **Existing 3D models and scans.** Render needed views: exact if this design (to change an existing model, see `guides/making.md`), anatomy or structure only if another subject.
 6. **Track true sources.** Crops, mirrors, views cut from one sheet, and several shots of one individual each count as one source.
 7. **Write chosen guesses.** For unseen sides, depths or joins needed for the asset's volumes and joins (tiny hidden details can wait), write one chosen shape a modeler can follow, sized against something visible (such as "nose sticks out half an eye width") and noting what mirrors the visible side. Chosen sizes must fit each other and the visible outline (never size an inner part thicker than what wraps it, or shift heights off the picture); the maker or user can revise any guess later.
@@ -59,5 +59,5 @@ Require changes when a fault would make a maker model the wrong shape or invent 
 ## Landmarks and matching
 
 1. **Trace named landmarks.** Name firm points (nose tip, chin, eye corners) and lines (jaw, brow, eye socket, cheek), trace them on the reference and the model, and compare how the lines curve, not only where points land. Use `tools/shape_comparison.py` for relative distances and outer outline curves between two points.
-2. **Match angled cameras.** For **Angled views** or an angled **Single view**, adjust `--yaw`, `--elevation`, `--roll`, `--fov` and two `--spot` pairs in `tools/reference_overlay.py` until firm landmarks spread across width, height and depth meet (never ear tips, fur edges or eyelids), or use any other camera matching. Leave any doubtful feature out of the fit, and hold one photo or a few points out to confirm it.
+2. **Match angled cameras.** For **Angled views**, angled **Single views** or **Unrelated views** side-by-sides, adjust `--yaw`, `--elevation`, `--roll`, `--fov` and two `--spot` pairs in `tools/reference_overlay.py` until firm landmarks spread across width, height and depth meet (never ear tips, fur edges or eyelids), or use any other camera matching. Leave any doubtful feature out of the fit, and hold one photo or a few points out to confirm it.
 3. **Pose is not shape.** When a photo's pose differs from the model's, fit and compare part by part or on a posed copy. Never bend the neutral model to match a photo. Numbers show where to inspect; visual likeness governs.
