@@ -389,7 +389,7 @@
     {
       "id": "reference-overlay",
       "name": "Reference overlay",
-      "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use it to spot outline and proportion drift even when one part is off.",
+      "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use it when the pictures show this exact design to spot outline and proportion drift; when pictures do not match one exact design or a curve looks off despite a close overlay, use Shape comparison.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -410,6 +410,37 @@
         {
           "path": "explained/overlay-two-spots.png",
           "name": "Whole fit vs two spots"
+        }
+      ]
+    },
+    {
+      "id": "shape-comparison",
+      "name": "Shape comparison",
+      "use": "Aligns the model and one or more reference pictures on two chosen points, compares distances relative to that span, and circles where the model's outline curves differently from every picture. Use it as a hint when the pictures show different individuals or do not match one exact design, or when a curve looks off and Reference overlay does not show it; when pictures show this exact design, start with Reference overlay.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/shape_comparison.py MODEL.glb --marks marks.json --yaw 90 --out shape.png",
+      "files": [
+        {
+          "path": "explained/shape-comparison.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/shape-overlay-noise.png",
+          "name": "Noisy overlay across penguins"
+        },
+        {
+          "path": "explained/shape-penguin-catch.png",
+          "name": "Real faults across three penguins"
+        },
+        {
+          "path": "explained/shape-curve-on-same-design.png",
+          "name": "Soft corner missed by overlay"
         }
       ]
     },
