@@ -39,7 +39,7 @@ def turnaround_sheet(args, parts):
         outlines = [(solid(drawn[v]).resize(half), angle(*v)) for v in OUTLINES]
         rows = [*in_rows(tiles[:len(more)], 4), *in_rows(tiles[len(more):], 4), outlines]
     if args.colors:
-        rows.insert(0, [(legend([name for _, name in groups], shown.values(), 1402), "Colors")])
+        rows.insert(0, [(legend([name for _, name in groups], shown.values()), "Colors")])
     tall = length(cameras[0].height)
     sheet = page("Turnaround sheet", [f"{words}One scale. Each frame is {tall} tall. Red marks flipped faces."], rows)
     return sheet, f"{args.out}: {len(views)} {'view' if len(views) == 1 else 'views'}, each {tall} tall", True

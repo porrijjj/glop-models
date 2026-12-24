@@ -80,23 +80,23 @@ class Clay:
             at_a, at_b, at_c, at_d = (x[rows] for x in (at_a, at_b, at_c, at_d))
             self.shading[near[two[rows, 0]]], self.shading[near[two[rows, 1]]] = np.stack([at_a, at_d, at_c], 1), np.stack([at_d, at_b, at_c], 1)
 
-    def reach(self, seeds, half, through=False):
+    def reach(self, seeds, half, core=None):
         """How far every point is from the nearest seed, going along the surface, and which faces come within `half`.
 
         Seen from any triangle, the seed lies behind the side the way comes in through, as if everything were unfolded flat. The distances
         of that side's two ends say where. On flat clay this is exact, however large the triangles are.
-        With `through` the straight way counts, also from seeds inside the clay, so all of a sheet or a finger moves as one, up to where the
-        way along the surface gets much longer.
+        With a `core`, lines through the clay from one list of places to another, the straight way from those counts, so all of a sheet or
+        a finger moves as one, up to where the way along the surface gets much longer.
         """
-        points, faces, most = self.points, self.faces, half * (1 + through)
+        points, faces, most = self.points, self.faces, half * (2 if core else 1)
         rows, spots = self.under(seeds)
-        seeds = seeds if through else spots
+        middle = core or [spots]
         far = np.full(len(points), np.inf)
         np.minimum.at(far, faces[rows], np.linalg.norm(points[faces[rows]] - spots[:, None], axis=2))
         near = np.zeros(len(faces), bool)
         near[rows] = True
         fresh, straight = np.flatnonzero(np.isfinite(far)), np.full(len(points), np.nan)
-        straight[fresh] = gap(points[fresh], seeds).min(1)
+        straight[fresh] = gap(points[fresh], *middle).min(1)
         # The faces around every point, so each round only looks beside the points that just got nearer.
         around = np.argsort(faces.ravel(), kind="stable") // 3
         first = np.append(0, np.bincount(faces.ravel(), minlength=len(points)).cumsum())
@@ -124,11 +124,11 @@ class Clay:
             edge = np.minimum(far[a] + np.linalg.norm(over, axis=1), far[b] + np.linalg.norm(points[c] - points[b], axis=1))
 
             new = np.unique(c[np.isnan(straight[c])])
-            straight[new] = gap(points[new], seeds).min(1)
+            straight[new] = gap(points[new], *middle).min(1)
             before = far[c]
             np.minimum.at(far, c, np.maximum(np.minimum(inner, edge), straight[c]))
             fresh = np.unique(np.append(fresh, c[far[c] < before * (1 - 1e-6)]))
-        if through:
+        if core:
             far = np.where(np.isfinite(far), straight + np.maximum(far - 1.2 * half, 0), np.inf)
             near &= far[faces].min(1) < half + np.linalg.norm(np.ptp(points[faces], axis=1), axis=1)
         return far, near
@@ -151,6 +151,17 @@ class Clay:
         order = np.lexsort([far, seed])
         best = order[np.unique(seed[order], return_index=True)[1]]
         return close[face[best]], places[best]
+
+    def across(self, rows, spots, most):
+        """Straight in from places on these faces, where the clay ends and in which face. NaN where that is farther than about `most`."""
+        corners, ends, other = self.points[self.faces], np.full((len(rows), 3), np.nan), np.zeros(len(rows), int)
+        close = np.flatnonzero(((corners.max(1) > spots.min(0) - most) & (corners.min(1) < spots.max(0) + most)).all(1))
+        for i, (way, spot) in enumerate(zip(unit(facing(self.points, self.faces[rows])), spots)):
+            axes = np.column_stack([*np.linalg.svd(way[None])[2][1:], way])
+            high, face = cast(corners[close] @ axes, (spot @ axes)[:2])
+            for k in np.flatnonzero(high < spot @ way - 1e-6 * most)[:1]:
+                ends[i], other[i] = spot + (high[k] - spot @ way) * way, close[face[k]]
+        return ends, other
 
     def outward(self, faces, wide):
         """Which way is out at the points of these faces, evened out over about this far. Else fine bumps and crisp edges would tear a swell."""
@@ -185,6 +196,21 @@ def onto(corners, points):
     return spots[best], far[best]
 
 
+def cast(seen, place):
+    """How high each surface is above a place in a view, highest first, and its triangle."""
+    q = seen - [*place, 0]
+    rows = np.flatnonzero((q[..., :2].min(1) <= 0).all(1) & (q[..., :2].max(1) >= 0).all(1))
+    x, y, z = q[rows].transpose(2, 0, 1)
+    weight = np.roll(x, -1, 1) * np.roll(y, -2, 1) - np.roll(y, -1, 1) * np.roll(x, -2, 1)
+    area = weight.sum(1)
+    hit = (weight * np.sign(area)[:, None] >= -1e-9 * np.abs(area)[:, None]).all(1) & (area != 0)
+    rows, high = rows[hit], (weight * z).sum(1)[hit] / area[hit]
+    order = np.argsort(-high, kind="stable")
+    # A place on the edge between two faces hits both, and rounding can set those a hair apart. Even the thinnest sheet is thicker.
+    order = order[np.append(True, -np.diff(high[order]) > 1e-6 * np.ptp(seen[..., 2]))[:len(order)]]
+    return high[order], rows[order]
+
+
 def turned(points, faces, shading, by):
     """The shading after every point moved `by`: as the file has it, turned as far as the clay below it turned."""
     # Faces the file shades as one at a point turn as one there, so a coarse round form stays smooth and a crease stays a crease.
@@ -202,8 +228,14 @@ def sides(faces, count):
     return side.reshape(-1, 3), np.stack(np.divmod(edges, count), 1)
 
 
-def gap(a, b):
-    """How far every place in one list is from every place in the other."""
+def gap(a, b, ends=None):
+    """How far every place in one list is from every place in the other, or from the lines between those and their `ends`."""
     middle = b.mean(0)
     a, b = a - middle, b - middle
-    return np.sqrt(np.maximum((a ** 2).sum(1)[:, None] - 2 * a @ b.T + (b ** 2).sum(1), 0))
+    far = (a ** 2).sum(1)[:, None] - 2 * a @ b.T + (b ** 2).sum(1)
+    if ends is not None:
+        along = ends - middle - b
+        long, ahead = (along ** 2).sum(1), a @ along.T - (b * along).sum(1)
+        t = np.clip(ahead / np.maximum(long, 1e-300), 0, 1)
+        far += t * (t * long - 2 * ahead)
+    return np.sqrt(np.maximum(far, 0))

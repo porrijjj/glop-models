@@ -500,7 +500,7 @@
     {
       "id": "part-contacts",
       "name": "Part contacts",
-      "use": "Finds every place where parts overlap, touch or almost touch, says how deep or wide each is, and shows it up close and sliced open. Use it to compare contacts and gaps against the reference; it only measures, leaving the verdict to the reviewer.",
+      "use": "Finds pairs of parts that overlap, touch or almost touch, measures the deepest overlap or narrowest gap for each pair, and shows that spot up close and sliced open. Use it to compare contacts and gaps against the reference; it only measures, leaving the verdict to the reviewer.",
       "types": [
         "static-mesh",
         "skeletal-mesh"

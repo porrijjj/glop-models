@@ -6,7 +6,7 @@ Think of placing finished toy parts together in one box without shifting or resh
 
 - **Named after each file:** every part takes its file's name, so the joined model still knows its parts apart in part contacts, per-part turnaround colors and the file summary.
 - **Nothing moves:** the tool never slides, scales or reshapes clay, so every part must already sit in its right place before joining.
-- **Nothing is silently dropped:** if a file holds something the tool cannot carry over, such as an animation or a skeleton, it stops with a clear message.
+- **Nothing is silently dropped:** credits and notes in each file are kept, and if a file holds something the tool cannot carry over, such as an animation or a skeleton, it stops with a clear message.
 
 ## What joining does not tell you
 

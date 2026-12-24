@@ -197,15 +197,14 @@ def spread(counts):
 
 
 def read(paths, only=()):
-    """Every part in the files, in order. `only` keeps those with these names, and everything in groups with these names."""
-    files = [File(path) for path in paths]
-    parts = [p for file in files for p in file.parts]
-    known_parts(only, list(dict.fromkeys([p.group[1] for p in parts] + [p.name for p in parts])))
-    if len(files) > 1:
-        for number, file in enumerate(files):
-            for p in file.parts:
-                p.above = [(number, file.path.stem), *p.above]
-    return grouped([p for p in parts if not only or p.name in only or p.group[1] in only])
+    """Every part in the files, in order. `only` keeps those with these names, and everything in groups or files with these names."""
+    files, parts = [File(path) for path in paths], []  # with the names each goes by
+    for number, file in enumerate(files):
+        for p in file.parts:
+            parts.append((p, [*[file.path.stem] * (len(files) > 1), p.group[1], p.name]))
+            p.above = [(number, file.path.stem), *p.above] if len(files) > 1 else p.above
+    known_parts(only, list(dict.fromkeys(name for kind in zip(*(names for _, names in parts)) for name in kind)))
+    return grouped([p for p, names in parts if not only or not set(only).isdisjoint(names)])
 
 
 def grouped(parts):

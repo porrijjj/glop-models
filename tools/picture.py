@@ -289,9 +289,9 @@ def page(title, notes, rows):
     return sheet
 
 
-def legend(names, paint, wide):
+def legend(names, paint):
     """Every name after a square of its color, side by side."""
-    kind, places, x, y = font(14, "".join(names)), [], 0, 0
+    kind, places, x, y, wide = font(14, "".join(names)), [], 0, 0, 1402
     for name in names:
         long = 20 + round(kind.getlength(name))
         if x and x + long > wide:
@@ -344,12 +344,19 @@ def close(parts, around):
     return tuple(point), tall, f"Close-up around {' '.join(f'{x:g}' for x in point)}. "
 
 
-def run(tool, ap):
-    """Run a tool on its options. A problem with a file ends in one plain sentence."""
+def start(tool, ap):
+    """Run a tool on its options and print what it says. A problem with a file ends in one plain sentence."""
     for stream in (sys.stdout, sys.stderr):  # Windows cannot pipe every name otherwise
         stream.reconfigure(encoding="utf-8", errors="replace")
-    args = ap.parse_args()
     try:
+        print(tool(ap.parse_args()))
+    except Unreadable as e:
+        raise SystemExit(str(e)) from None
+
+
+def run(tool, ap):
+    """Run a tool that draws a picture."""
+    def drawn(args):
         if args.out.suffix.lower() != ".png":
             raise Unreadable("Name the picture something.png.")
         for path in [*args.models, *filter(None, [getattr(args, "reference", None)])]:
@@ -361,7 +368,6 @@ def run(tool, ap):
             sheet.save(args.out)
         except OSError as e:
             raise Unreadable(f"Could not save {args.out.name}: {e.strerror or e}.") from None
-    except Unreadable as e:
-        raise SystemExit(str(e)) from None
-    print(words)
-    raise SystemExit(0 if fine else 1)
+        print(words)
+        raise SystemExit(0 if fine else 1)
+    start(drawn, ap)
