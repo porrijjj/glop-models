@@ -1,55 +1,111 @@
 {
-  "format": 1,
+  "format": 2,
   "id": "models",
   "name": "Models",
+  "types": [
+    {
+      "id": "static-mesh",
+      "name": "Static mesh",
+      "about": "A model without a skeleton, such as a prop, a weapon or a structure. Runs from Reference to LODs.",
+      "stages": [
+        "reference",
+        "blockout",
+        "refine",
+        "mesh",
+        "surface",
+        "lod"
+      ],
+      "optional": [
+        "lod"
+      ]
+    },
+    {
+      "id": "skeletal-mesh",
+      "name": "Skeletal mesh",
+      "about": "A model that bends or moves with a skeleton, such as a character or a creature. Adds Rigging and Animation.",
+      "stages": [
+        "reference",
+        "blockout",
+        "refine",
+        "mesh",
+        "surface",
+        "rig",
+        "animation",
+        "lod"
+      ],
+      "optional": [
+        "animation",
+        "lod"
+      ]
+    }
+  ],
   "stages": [
     {
       "id": "reference",
       "name": "Reference",
       "goal": "Gather images showing the asset from enough sides to shape it, plus close views of each part that looks or moves differently. Any source works, including photos, drawings, existing models or generated images.",
-      "done": "Images show the form from well-separated sides and show every distinct part clearly enough to model from. They agree on one design, and any conflict says which image to follow. Every image lists its source and marks whether it was generated. Anything unseen across the images is written down as a guess."
+      "done": "Images show the form from well-separated sides and show every distinct part clearly enough to model from. They agree on one design, and any conflict says which image to follow. Every image lists its source and marks whether it was generated. Anything unseen across the images is written down as a guess.",
+      "holds": "several"
     },
     {
       "id": "blockout",
       "name": "Blockout",
       "goal": "Match the silhouette and distribution of volume through the turn.",
-      "done": "Silhouette and volume distribution match the reference through the turn for every part and the whole assembly, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail."
+      "done": "Silhouette and volume distribution match the reference through the turn for every part and the whole assembly, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail.",
+      "holds": "one"
     },
     {
       "id": "refine",
       "name": "Refinement",
       "goal": "Shape smaller forms, plane breaks and surface relief on established volumes.",
-      "done": "Smaller forms and relief match the reference over the approved volumes. Preserve neighbors and keep geometry needed for profile, deformation or clearance. Decide what to bake later."
+      "done": "Smaller forms and relief match the reference over the approved volumes. Preserve neighbors and keep geometry needed for profile, deformation or clearance. Decide what to bake later.",
+      "holds": "one"
     },
     {
       "id": "mesh",
       "name": "Game mesh",
       "goal": "Build the playable geometry.",
-      "done": "Bare LOD0 preserves the approved form and fits its geometry budget through required poses. Test deformation before unwrapping. Check required UV islands for distortion, overlap and padding."
+      "done": "Bare LOD0 preserves the approved form and fits its geometry budget through required poses. Test deformation before unwrapping. Check required UV islands for distortion, overlap and padding.",
+      "holds": "one"
     },
     {
       "id": "surface",
       "name": "Materials",
       "goal": "Match surface detail and light response.",
-      "done": "UVs, maps and shading hold up under moving light and at target distance."
+      "done": "UVs, maps and shading hold up under moving light and at target distance.",
+      "holds": "one"
     },
     {
       "id": "rig",
       "name": "Rigging",
       "goal": "Control movement and deformation.",
-      "done": "Bind, limits, attachments and deformation pass through extreme poses and transitions."
+      "done": "Bind, limits, attachments and deformation pass through extreme poses and transitions.",
+      "holds": "one"
     },
     {
       "id": "animation",
       "name": "Animation",
       "goal": "Make required actions read in play.",
-      "done": "Timing, contacts, silhouettes and transitions hold at speed from player cameras."
+      "done": "Timing, contacts, silhouettes and transitions hold at speed from player cameras.",
+      "holds": "several"
     },
     {
       "id": "lod",
       "name": "LODs",
       "goal": "Manage cost across viewing distances.",
-      "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches."
+      "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches.",
+      "holds": "several"
+    }
+  ],
+  "tags": [
+    {
+      "id": "multi-part",
+      "name": "Multi-part",
+      "about": "The asset has parts that are made and reviewed separately and must fit together.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ]
     }
   ],
   "validations": [
@@ -57,89 +113,190 @@
       "id": "references-agree",
       "name": "References fit and agree",
       "proves": "The reviewer confirms the reference images make sense for the subject and agree with each other across views. When any image is generated or edited, the reviewer traces off-center or one-sided features across views to confirm they stay on the correct side, and compares generated images of a real subject against real photos.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "reference"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true,
       "files": [
-        {"path": "explained/references-agree.md", "name": "How it works"},
-        {"path": "explained/ref-agree-and-flip.png", "name": "Matching vs flipped scarf"},
-        {"path": "explained/ref-missing-views.png", "name": "Front only vs all sides"}
+        {
+          "path": "explained/references-agree.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/ref-agree-and-flip.png",
+          "name": "Matching vs flipped scarf"
+        },
+        {
+          "path": "explained/ref-missing-views.png",
+          "name": "Front only vs all sides"
+        }
       ]
     },
     {
       "id": "looks-like-reference",
       "name": "Looks like the reference",
       "proves": "The reviewer confirms the outline and proportions look like the reference across every main view.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true,
       "files": [
-        {"path": "explained/looks-like-reference.md", "name": "How it works"},
-        {"path": "explained/looks-good-and-off.png", "name": "Good vs off proportions"},
-        {"path": "explained/looks-same-height-wrong-feel.png", "name": "Same box, shifted mass"}
+        {
+          "path": "explained/looks-like-reference.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/looks-good-and-off.png",
+          "name": "Good vs off proportions"
+        },
+        {
+          "path": "explained/looks-same-height-wrong-feel.png",
+          "name": "Same box, shifted mass"
+        }
       ]
     },
     {
       "id": "holds-through-turn",
       "name": "Holds volume through turn",
       "proves": "The reviewer confirms the volume reads right all around, from a raised angle, and from an angle chosen after handoff.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true,
       "files": [
-        {"path": "explained/holds-through-turn.md", "name": "How it works"},
-        {"path": "explained/turn-good-and-bad.png", "name": "Round vs boxy turn"},
-        {"path": "explained/turn-surprise-angles.png", "name": "Raised and back angles"}
+        {
+          "path": "explained/holds-through-turn.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/turn-good-and-bad.png",
+          "name": "Round vs boxy turn"
+        },
+        {
+          "path": "explained/turn-surprise-angles.png",
+          "name": "Raised and back angles"
+        }
       ]
     },
     {
       "id": "closed-surface",
       "name": "Closed surface",
       "proves": "Every shape is a closed surface, including thin sheets, with no holes, folded faces, flipped faces or surfaces passing through themselves. Separate shapes may overlap.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true,
       "files": [
-        {"path": "explained/closed-surface.md", "name": "How it works"},
-        {"path": "explained/closed-good-and-broken.png", "name": "Closed vs broken surface"},
-        {"path": "explained/closed-thin-sheet-closeup.png", "name": "Thick vs paper-thin scarf"}
+        {
+          "path": "explained/closed-surface.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/closed-good-and-broken.png",
+          "name": "Closed vs broken surface"
+        },
+        {
+          "path": "explained/closed-thin-sheet-closeup.png",
+          "name": "Thick vs paper-thin scarf"
+        }
       ]
     },
     {
       "id": "plain-clay",
       "name": "Plain clay",
       "proves": "The entire model uses one neutral, opaque clay material with no textures or painted color.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
+      ],
+      "on": [
+        "whole",
+        "part"
       ],
       "required": true,
       "evidence": true,
       "files": [
-        {"path": "explained/plain-clay.md", "name": "How it works"},
-        {"path": "explained/clay-plain-and-painted.png", "name": "Plain vs painted clay"}
+        {
+          "path": "explained/plain-clay.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/clay-plain-and-painted.png",
+          "name": "Plain vs painted clay"
+        }
       ]
     },
     {
       "id": "fits-neighbors",
       "name": "Fits neighboring parts",
-      "proves": "Contacts and gaps where parts meet match the reference. Applies only to assets with multiple parts.",
+      "proves": "Contacts and gaps where parts meet match the reference.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
-      "required": false,
+      "tags": [
+        "multi-part"
+      ],
+      "on": [
+        "whole"
+      ],
+      "required": true,
       "evidence": true,
       "files": [
-        {"path": "explained/fits-neighbors.md", "name": "How it works"},
-        {"path": "explained/neighbors-good-and-bad.png", "name": "Clean vs poor fit"},
-        {"path": "explained/neighbors-slice.png", "name": "Gap and buried overlap"}
+        {
+          "path": "explained/fits-neighbors.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/neighbors-good-and-bad.png",
+          "name": "Clean vs poor fit"
+        },
+        {
+          "path": "explained/neighbors-slice.png",
+          "name": "Gap and buried overlap"
+        }
       ]
     }
   ],
@@ -148,85 +305,197 @@
       "id": "clay-from-shapes",
       "name": "Clay from shapes",
       "use": "Turns a short list of soft and hard shapes into a closed, plain clay model with separate parts. Use it as one way to shape a Blockout by adjusting dimensions and re-running until the silhouette and volume match.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
       "run": "python tools/build_clay.py SOURCE.json --out MODEL.glb",
       "files": [
-        {"path": "explained/clay-from-shapes.md", "name": "How it works"},
-        {"path": "explained/clay-shapes-to-penguin.png", "name": "Shapes to blended clay"},
-        {"path": "explained/clay-soft-and-hard.png", "name": "Soft blend and hard cut"}
+        {
+          "path": "explained/clay-from-shapes.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/clay-shapes-to-penguin.png",
+          "name": "Shapes to blended clay"
+        },
+        {
+          "path": "explained/clay-soft-and-hard.png",
+          "name": "Soft blend and hard cut"
+        }
+      ]
+    },
+    {
+      "id": "clay-brush",
+      "name": "Clay brush",
+      "use": "Pushes, pulls, swells, sinks or smooths one local spot on a plain clay model with a soft edge while leaving the rest untouched. Use it to fix a small local fault like a dent or flat cheek without reshaping the whole model.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "stages": [
+        "blockout"
+      ],
+      "run": "python tools/brush_clay.py MODEL.glb STROKES.json --out NEW.glb --show strokes.png",
+      "files": [
+        {
+          "path": "explained/clay-brush.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/brush-belly-before-after.png",
+          "name": "Belly before and after"
+        },
+        {
+          "path": "explained/brush-falloff-and-reach.png",
+          "name": "Soft fade and reach"
+        },
+        {
+          "path": "explained/brush-cannot-fix-boxy.png",
+          "name": "Rounder, but lumpy"
+        }
       ]
     },
     {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
       "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath and flipped faces in red. Use it to inspect overall volume, symmetry, detail spots and face direction.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
       "run": "python tools/turnaround_sheet.py MODEL.glb --angle YAW ELEVATION --out turnaround.png",
       "files": [
-        {"path": "explained/turnaround-sheet.md", "name": "How it works"},
-        {"path": "explained/turnaround-penguin.png", "name": "Full turnaround sheet"},
-        {"path": "explained/turnaround-flipped-closeup.png", "name": "Flipped faces in red"}
+        {
+          "path": "explained/turnaround-sheet.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/turnaround-penguin.png",
+          "name": "Full turnaround sheet"
+        },
+        {
+          "path": "explained/turnaround-flipped-closeup.png",
+          "name": "Flipped faces in red"
+        }
       ]
     },
     {
       "id": "reference-overlay",
       "name": "Reference overlay",
       "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use it to spot outline and proportion drift even when one part is off.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
       "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png",
       "files": [
-        {"path": "explained/reference-overlay.md", "name": "How it works"},
-        {"path": "explained/overlay-real-catch.png", "name": "Model over reference"},
-        {"path": "explained/overlay-two-spots.png", "name": "Whole fit vs two spots"}
+        {
+          "path": "explained/reference-overlay.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/overlay-real-catch.png",
+          "name": "Model over reference"
+        },
+        {
+          "path": "explained/overlay-two-spots.png",
+          "name": "Whole fit vs two spots"
+        }
       ]
     },
     {
       "id": "depth-map",
       "name": "Depth map",
       "use": "Compares depth guessed from one reference picture with the model's depth from the same camera, coloring where large and small forms stick out or sink in too far relative to nearby clay. Use it as a hint to spot interior volume faults an outline misses, then inspect them by eye from another angle.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
       "run": "python tools/depth_map.py MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png",
       "files": [
-        {"path": "explained/depth-map.md", "name": "How it works"},
-        {"path": "explained/depth-real-catch.png", "name": "Sunken belly"},
-        {"path": "explained/depth-false-marks.png", "name": "False marks on good clay"},
-        {"path": "explained/depth-after-edit.png", "name": "Before and after edit"}
+        {
+          "path": "explained/depth-map.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/depth-real-catch.png",
+          "name": "Sunken belly"
+        },
+        {
+          "path": "explained/depth-false-marks.png",
+          "name": "False marks on good clay"
+        },
+        {
+          "path": "explained/depth-after-edit.png",
+          "name": "Before and after edit"
+        }
       ]
     },
     {
       "id": "cross-sections",
       "name": "Cross sections",
       "use": "Slices through the model at chosen planes and draws each cut at one scale with one color per part. Use it to inspect wall thickness, hidden overlaps and gaps between neighboring parts.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
       "run": "python tools/cross_sections.py MODEL.glb --out sections.png",
       "files": [
-        {"path": "explained/cross-sections.md", "name": "How it works"},
-        {"path": "explained/sections-penguin.png", "name": "Slice guide and cuts"},
-        {"path": "explained/sections-faults.png", "name": "Overlap, gap and hole"}
+        {
+          "path": "explained/cross-sections.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/sections-penguin.png",
+          "name": "Slice guide and cuts"
+        },
+        {
+          "path": "explained/sections-faults.png",
+          "name": "Overlap, gap and hole"
+        }
       ]
     },
     {
       "id": "file-summary",
       "name": "File summary",
-      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, plain clay and triangle count.",
+      "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces, shading normals and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, clean shading, plain clay and triangle count.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
       "stages": [
         "blockout"
       ],
       "run": "python tools/file_summary.py MODEL.glb --out summary.png",
       "files": [
-        {"path": "explained/file-summary.md", "name": "How it works"},
-        {"path": "explained/summary-clean.png", "name": "Clean summary"},
-        {"path": "explained/summary-faulty.png", "name": "Faulty summary"}
+        {
+          "path": "explained/file-summary.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/summary-clean.png",
+          "name": "Clean summary"
+        },
+        {
+          "path": "explained/summary-faulty.png",
+          "name": "Faulty summary"
+        }
       ]
     }
   ],

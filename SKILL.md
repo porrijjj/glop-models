@@ -7,11 +7,11 @@ description: Make, revise or review 3D game assets through staged handoffs and v
 
 This skill structures 3D game asset work into stages with independent reviews and visual evidence.
 
-**Current coverage:** Only the **Reference** and **Blockout** stages are ready. Later stages listed in `area.json` (Refinement through LODs) do not have guides or tools yet; tell the user and stop if asked to run them.
+**Current coverage:** Only the **Reference** and **Blockout** stages are covered so far. Later stages listed in `area.json` (Refinement through LODs) do not have guides or tools yet; tell the user and stop if asked to run them.
 
 ## Where to start
 
-Read `area.json` for the stages, validations and tools, and `core/README.md` for asset files, status rules, forks, comments and publishing the dashboard. Run any script in `tools/` with `--help` for usage.
+Read `area.json` for the asset types, tags, stages, validations and tools, and `core/README.md` for asset files, status rules, forks, comments and publishing the dashboard. Run any script in `tools/` with `--help` for usage.
 
 Read only the guide for your current task:
 

@@ -6,7 +6,7 @@ Read `area.json` for Blockout validations. Any 3D modeling tool works if its exp
 
 ## Before shaping
 
-1. **Plan parts in `asset.json`.** List each part that moves or is made separately. With multiple parts, add a parent part for the whole assembly (such as "Whole") with the others under it (`parent`). Each part exports its own file (`--only` in `build_clay.py`); the whole step lists all those files and waits (`after`) until the parts are approved so they are reviewed together. If the references belong to the whole, each part's Blockout waits for them too (`after`: `whole.reference`). A one-part asset needs no whole part.
+1. **Set type, tag and parts in `asset.json`.** Choose the asset's type, add the `multi-part` tag when it has parts, and list each part that moves or is made separately. Each part hands in its own file (`--only` in `build_clay.py`), and the whole asset hands in one file with all its parts in place so their fit is reviewed together. A one-part asset needs no parts listed.
 2. **Start in a relaxed, even pose** ready for rigging.
 3. **Shape bare volume first**, before clothes, hair or fur. Make rigid accessories like a sword separate parts.
 
@@ -16,6 +16,7 @@ Read `area.json` for Blockout validations. Any 3D modeling tool works if its exp
 2. **Cut real depth.** Shape armholes and handles as through-openings, and carve eye or joint sockets as real hollows, never shallow surface marks. After any cut, inspect surrounding thickness and silhouette.
 3. **Keep gaps open.** Closed clay can still fuse, like merged fingers or a curled tip touching the body. Inspect every gap so separate forms stay apart.
 4. **Fix the worst angle first.** Name where the shape drifts furthest from the reference, fix it there, then inspect that angle with its neighbors. Stop when the form holds all around.
+5. **Reshape big faults, brush local ones.** Fix wrong proportions by changing the base shapes. For a local dent or flat spot (or clay you cannot reshape from shapes), use `tools/brush_clay.py` with `turnaround_sheet.py --ruler`, then inspect neighboring angles so a push does not shift the fault beside it.
 
 ## Before handoff
 

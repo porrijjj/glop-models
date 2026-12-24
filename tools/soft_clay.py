@@ -1,0 +1,209 @@
+"""One part's surface as soft clay: how far apart two places are along it, more triangles where they are needed, and which way is out."""
+import numpy as np
+
+from creases import normals_to_write
+from model import facing, unit
+
+
+class Clay:
+    """A closed surface while strokes change it. `shading` is for every corner of every face."""
+
+    def __init__(self, points, faces, shading=None):
+        self.points, self.faces = points, faces
+        self.shading = normals_to_write(points, faces) if shading is None else shading
+
+    def split(self, side, edges, long, wanted):
+        """Halve the longest edge of these triangles, and whatever that asks of their neighbors, so no gap opens and none get thin."""
+        order = np.empty(len(edges), int)
+        order[np.argsort(long, kind="stable")] = np.arange(len(edges))
+        longest = side[np.arange(len(side)), order[side].argmax(1)]
+        marked = np.zeros(len(edges), bool)
+        marked[longest[wanted]] = True
+        while not marked[more := longest[marked[side].any(1)]].all():
+            marked[more] = True
+        new = np.full(len(edges), -1)
+        new[marked] = len(self.points) + np.arange(marked.sum())
+        self.points = np.concatenate([self.points, self.points[edges[marked]].mean(1)])
+
+        rows = marked[side].any(1)
+        done, faces, shading, cuts, rank = [(self.faces[~rows], self.shading[~rows])], self.faces[rows], self.shading[rows], new[side[rows]], order[side[rows]]
+        while len(faces):
+            # Turn each so the longest edge to halve is its first.
+            turn = (np.where(cuts >= 0, rank, -1).argmax(1)[:, None] + np.arange(3)) % 3
+            (a, b, c), (middle, second, third), rank = (np.take_along_axis(x, turn, 1).T for x in (faces, cuts, rank))
+            one, two, three = np.take_along_axis(shading, turn[:, :, None], 1).transpose(1, 0, 2)
+            none, half = np.full(len(middle), -1), unit(one + two)
+            faces = np.concatenate([np.stack([a, middle, c], 1), np.stack([middle, b, c], 1)])
+            shading = np.concatenate([np.stack([one, half, three], 1), np.stack([half, two, three], 1)])
+            cuts = np.concatenate([np.stack([none, none, third], 1), np.stack([none, second, none], 1)])
+            rank = np.concatenate([rank.T, rank.T])
+            ready = (cuts < 0).all(1)
+            done.append((faces[ready], shading[ready]))
+            faces, shading, cuts, rank = faces[~ready], shading[~ready], cuts[~ready], rank[~ready]
+        self.faces, self.shading = map(np.concatenate, zip(*done))
+
+    def swap(self, near):
+        """Where two of these triangles lie flat together, swap the edge they share if that makes them less thin. Thin ones cannot follow a curve."""
+        points, near = self.points, np.flatnonzero(near)
+        flat = 2e-6 * np.abs(points).max()
+        self.faces, self.shading = self.faces.copy(), self.shading.copy()
+        for _ in range(50):
+            faces = self.faces[near]
+            side, edges = sides(faces, len(points))
+            order = np.argsort(side.ravel(), kind="stable")
+            two, corner = np.divmod(order[np.bincount(side.ravel())[side.ravel()[order]] == 2].reshape(-1, 2), 3)
+            # One triangle is a, b, c and the other b, a, d.
+            a, c = faces[two[:, 0], corner[:, 0]], faces[two[:, 0], corner[:, 0] - 1]
+            b, d = faces[two[:, 1], corner[:, 1]], faces[two[:, 1], corner[:, 1] - 1]
+            (at_a, at_b, at_c), (on_b, on_a, at_d) = (self.shading[near[two[:, k]][:, None], (corner[:, k, None] + [0, 1, 2]) % 3].transpose(1, 0, 2) for k in (0, 1))
+            now, then = (np.stack([facing(points, np.stack(t, 1)) for t in pair]) for pair in (((a, b, c), (b, a, d)), ((a, d, c), (d, b, c))))
+            level = unit(now.sum(0))
+            # They are thin when the corners across from the edge, c and d, come to more than half a turn. This adds up their cotangents.
+            tips = points[[c, d]]
+            wide = ((points[a] - tips) * (points[b] - tips)).sum(2) / np.maximum(np.linalg.norm(now, axis=2), 1e-300)
+            better = wide.sum(0) < -1e-6
+            better &= (np.abs(((tips - points[a]) * level).sum(2)) < flat).all(0)
+            better &= ((np.concatenate([now, then]) * level).sum(2) > 0).all(0)
+            better &= ((at_a * on_a).sum(1) > 0.99) & ((at_b * on_b).sum(1) > 0.99)  # no crease between them
+            across = np.minimum(c, d) * len(points) + np.maximum(c, d)
+            better &= ~np.isin(across, edges @ [len(points), 1])
+            # No triangle or new edge can take part in two swaps at once.
+            rows = np.flatnonzero(better)
+            rows = rows[np.unique(across[rows], return_index=True)[1]]
+            first = np.full(len(faces), len(better))
+            np.minimum.at(first, two[rows], rows[:, None])
+            rows = rows[(first[two[rows]] == rows[:, None]).all(1)]
+            if not len(rows):
+                return
+            a, b, c, d = (x[rows] for x in (a, b, c, d))
+            self.faces[near[two[rows, 0]]], self.faces[near[two[rows, 1]]] = np.stack([a, d, c], 1), np.stack([d, b, c], 1)
+            at_a, at_b, at_c, at_d = (x[rows] for x in (at_a, at_b, at_c, at_d))
+            self.shading[near[two[rows, 0]]], self.shading[near[two[rows, 1]]] = np.stack([at_a, at_d, at_c], 1), np.stack([at_d, at_b, at_c], 1)
+
+    def reach(self, seeds, half, through=False):
+        """How far every point is from the nearest seed, going along the surface, and which faces come within `half`.
+
+        Seen from any triangle, the seed lies behind the side the way comes in through, as if everything were unfolded flat. The distances
+        of that side's two ends say where. On flat clay this is exact, however large the triangles are.
+        With `through` the straight way counts, also from seeds inside the clay, so all of a sheet or a finger moves as one, up to where the
+        way along the surface gets much longer.
+        """
+        points, faces, most = self.points, self.faces, half * (1 + through)
+        rows, spots = self.under(seeds)
+        seeds = seeds if through else spots
+        far = np.full(len(points), np.inf)
+        np.minimum.at(far, faces[rows], np.linalg.norm(points[faces[rows]] - spots[:, None], axis=2))
+        near = np.zeros(len(faces), bool)
+        near[rows] = True
+        fresh, straight = np.flatnonzero(np.isfinite(far)), np.full(len(points), np.nan)
+        straight[fresh] = gap(points[fresh], seeds).min(1)
+        # The faces around every point, so each round only looks beside the points that just got nearer.
+        around = np.argsort(faces.ravel(), kind="stable") // 3
+        first = np.append(0, np.bincount(faces.ravel(), minlength=len(points)).cumsum())
+        while len(fresh):
+            # The nearest go first, or a way over large triangles runs ahead and most of it is done again.
+            ready = far[fresh] <= np.median(far[fresh])
+            now, fresh = fresh[ready], fresh[~ready]
+            count = first[now + 1] - first[now]
+            some = np.unique(around[np.repeat(first[now + 1] - count.cumsum(), count) + np.arange(count.sum())])
+            turned, some = np.concatenate([np.roll(faces[some], -k, 1) for k in range(3)]), np.tile(some, 3)
+            a, b, c = turned.T
+            wide = np.linalg.norm(points[b] - points[a], axis=1)
+            inside = far[a] + far[b] - wide < 2 * most
+            near[some[inside]] = True
+            a, b, c, wide = a[inside], b[inside], c[inside], np.maximum(wide[inside], 1e-300)
+
+            # Lay side a to b along x, with c above it at (x, y) and the seed below it at (seed_x, -seed_y).
+            along, over = points[b] - points[a], points[c] - points[a]
+            x = (over * along).sum(1) / wide
+            y = np.sqrt(np.maximum((over ** 2).sum(1) - x ** 2, 0))
+            seed_x = (far[a] ** 2 - far[b] ** 2 + wide ** 2) / (2 * wide)
+            seed_y = np.sqrt(np.maximum(far[a] ** 2 - seed_x ** 2, 0))
+            cross = seed_x + (x - seed_x) * seed_y / np.maximum(seed_y + y, 1e-300)
+            inner = np.where((cross >= 0) & (cross <= wide), np.hypot(x - seed_x, y + seed_y), np.inf)
+            edge = np.minimum(far[a] + np.linalg.norm(over, axis=1), far[b] + np.linalg.norm(points[c] - points[b], axis=1))
+
+            new = np.unique(c[np.isnan(straight[c])])
+            straight[new] = gap(points[new], seeds).min(1)
+            before = far[c]
+            np.minimum.at(far, c, np.maximum(np.minimum(inner, edge), straight[c]))
+            fresh = np.unique(np.append(fresh, c[far[c] < before * (1 - 1e-6)]))
+        if through:
+            far = np.where(np.isfinite(far), straight + np.maximum(far - 1.2 * half, 0), np.inf)
+            near &= far[faces].min(1) < half + np.linalg.norm(np.ptp(points[faces], axis=1), axis=1)
+        return far, near
+
+    def under(self, seeds, close=None):
+        """The triangle nearest to each seed and the place on it, in no special order. `close` holds the triangles still worth a look."""
+        close = np.arange(len(self.faces)) if close is None else close
+        corners, low, high = self.points[self.faces[close]], seeds.min(0), seeds.max(0)
+        # Some clay is at least this near to every seed, so triangles farther away can be left out.
+        most = np.linalg.norm(high - low) / 2 + np.linalg.norm(corners[:, 0] - (low + high) / 2, axis=1).min()
+        some = (np.maximum(corners.min(1) - high, low - corners.max(1)) <= most).all(1)
+        close, corners = close[some], corners[some]
+        if len(seeds) > 100:
+            along = np.argsort(seeds[:, (high - low).argmax()])
+            rows, spots = zip(*(self.under(some, close) for some in np.array_split(seeds[along], 4)))
+            return np.concatenate(rows), np.concatenate(spots)
+        most = np.linalg.norm(seeds[:, None] - corners[:, 0], axis=2).min(1)[:, None, None]
+        seed, face = np.nonzero((np.maximum(corners.min(1) - seeds[:, None], seeds[:, None] - corners.max(1)) <= most).all(2))
+        places, far = onto(corners[face], seeds[seed])
+        order = np.lexsort([far, seed])
+        best = order[np.unique(seed[order], return_index=True)[1]]
+        return close[face[best]], places[best]
+
+    def outward(self, faces, wide):
+        """Which way is out at the points of these faces, evened out over about this far. Else fine bumps and crisp edges would tear a swell."""
+        push, middle = facing(self.points, faces), self.points[faces].mean(1)
+        # Faces in one small cell count as one.
+        cell = np.unique(np.floor(3 * middle / wide), axis=0, return_inverse=True)[1].ravel()
+        push, middle = (np.stack([np.bincount(cell, column) for column in x.T], 1) for x in (push, middle))
+        middle /= np.bincount(cell)[:, None]
+        out, rows = np.zeros((len(self.points), 3)), np.unique(faces)
+        block = np.unique(np.floor(self.points[rows] / wide / 3), axis=0, return_inverse=True)[1].ravel()
+        for some in np.split(rows[np.argsort(block)], np.bincount(block).cumsum()[:-1]):
+            spots = self.points[some]
+            # Cells farther than this add nothing that shows.
+            close = ((middle > spots.min(0) - 3 * wide) & (middle < spots.max(0) + 3 * wide)).all(1)
+            out[some] = np.exp(-(gap(spots, middle[close]) / wide) ** 2) @ push[close]
+        return unit(out)
+
+
+def onto(corners, points):
+    """The place on each triangle nearest to a point, and how far that is. One point for all triangles, or one for each."""
+    points = np.atleast_2d(points)
+    along = np.roll(corners, -1, 1) - corners
+    normal = np.cross(along[:, 0], along[:, 1])
+    spots = np.empty((len(corners), 4, 3))
+    t = ((points[:, None] - corners) * along).sum(2) / np.maximum((along ** 2).sum(2), 1e-300)
+    spots[:, :3] = corners + np.clip(t, 0, 1)[:, :, None] * along
+    spots[:, 3] = points - (((points - corners[:, 0]) * normal).sum(1) / np.maximum((normal ** 2).sum(1), 1e-300))[:, None] * normal
+    within = (np.einsum("ijk,ik->ij", np.cross(along, spots[:, 3:] - corners), normal) >= 0).all(1) & (normal != 0).any(1)
+    far = np.linalg.norm(spots - points[:, None], axis=2)
+    far[~within, 3] = np.inf
+    best = np.arange(len(far)), far.argmin(1)
+    return spots[best], far[best]
+
+
+def turned(points, faces, shading, by):
+    """The shading after every point moved `by`: as the file has it, turned as far as the clay below it turned."""
+    # Faces the file shades as one at a point turn as one there, so a coarse round form stays smooth and a crease stays a crease.
+    one = np.unique(np.c_[faces.ravel(), shading.reshape(-1, 3).round(3) + 0.0], axis=0, return_inverse=True)[1].ravel()
+    before, after = (unit(np.stack([np.bincount(one, np.repeat(along, 3)) for along in facing(p, faces).T], 1))[one].reshape(-1, 3, 3) for p in (points, points + by))
+    middle, along = before + after, (before * after).sum(2, keepdims=True)
+    lean = (shading * middle).sum(2, keepdims=True) / np.maximum(1 + along, 1e-9)
+    return unit(shading - lean * middle + 2 * (shading * before).sum(2, keepdims=True) * after)
+
+
+def sides(faces, count):
+    """The number of the edge on every side of every face, and both ends of each edge."""
+    ends = np.stack([faces, np.roll(faces, -1, 1)], 2)
+    edges, side = np.unique(ends.min(2) * count + ends.max(2), return_inverse=True)
+    return side.reshape(-1, 3), np.stack(np.divmod(edges, count), 1)
+
+
+def gap(a, b):
+    """How far every place in one list is from every place in the other."""
+    middle = b.mean(0)
+    a, b = a - middle, b - middle
+    return np.sqrt(np.maximum((a ** 2).sum(1)[:, None] - 2 * a @ b.T + (b ** 2).sum(1), 0))

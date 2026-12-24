@@ -4,7 +4,7 @@ Taking color, shine and texture away lets everyone focus purely on shape and pro
 
 ## One neutral gray tells the truth about form
 
-In plain clay, soft shadows come only from the shape itself, so a flat cheek, lumpy belly or sharp crease reads honestly. Painted beaks, colored scarves, photo textures, glowing spots, transparency or metallic shine all pull your eye away from the underlying silhouette and volume.
+In plain clay, no color, texture or shine hides the form, so light and shadow follow the surface and its saved shading directions. Painted beaks, colored scarves, photo textures, glowing spots, transparency or metallic shine all pull your eye away from the underlying silhouette and volume.
 
 ## Subtle materials that still slip past a quick glance
 
