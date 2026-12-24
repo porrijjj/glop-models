@@ -8,6 +8,7 @@ Pass one part alone, or name it with --only, to compare the separate shapes insi
 Pairs closest to just touching come first, then wider gaps and deeper overlaps. The printed list includes every pair; each picture page shows up to 8.
 Overlap depth is the farthest point of one part's surface inside the other. Whether a contact is right is for you to decide against the reference.
 """
+from collections import Counter
 from itertools import combinations
 
 import numpy as np
@@ -22,6 +23,7 @@ from surface import EXACT, surface
 NEAR = 0.01      # of the model's longest side
 AT_ONCE = 1_000_000  # pairs of a point and a face worked on together, to limit memory
 PAIRS = 8        # on one page
+SAME = 1000      # what two solids share is this much deeper than either goes under the other when they are the same
 VIEWS = [(yaw, elevation) for elevation in (15, -30, 50) for yaw in range(0, 360, 45)]
 
 
@@ -55,6 +57,18 @@ def on_face(points, a, b, c):
     return places[np.linalg.norm(places - points, axis=2).argmin(0), np.arange(len(points))]
 
 
+def skin(solid):
+    """The solid with its own shapes merged, so no face buried inside it counts as its surface."""
+    once, twice, hollow = Manifold(), Manifold(), Manifold()
+    for shape in solid.decompose():
+        if shape.volume() < 0:
+            mesh = shape.to_mesh64()
+            hollow += Manifold(Mesh64(np.array(mesh.vert_properties), np.array(mesh.tri_verts[:, ::-1], order="C")))
+        else:
+            once, twice = once + shape, twice + (once ^ shape)
+    return once if hollow.is_empty() else once - (hollow - twice)  # a hollow in one shape can be filled by another
+
+
 def corners(solid):
     mesh = solid.to_mesh64()
     return mesh.vert_properties[:, :3][mesh.tri_verts.astype(int)]
@@ -82,19 +96,34 @@ def search(solid, measure):
 
 
 def contact(one, two, near):
-    """How two solids meet, or None if they are not near: the gap or minus the depth, both ends of it, how many places overlap, and where to look."""
+    """How two solids meet, or None if they are not near: the gap or minus the depth, both ends of it, how many places overlap, and where to look.
+
+    Solids that overlap completely, with one surface on the other, count no places.
+    """
     a, b = corners(one), corners(two)
     exact = EXACT * max(np.abs(a).max(), np.abs(b).max())
 
     def depth(points):
         return np.max([np.linalg.norm(nearest(points, c) - points, axis=1) for c in (a, b)], 0)
+
+    def deepest(solid):
+        here, tried, deep = search(solid, depth)
+        there = max((nearest(here[None], c)[0] for c in (a, b)), key=lambda p: np.linalg.norm(p - here))
+        rim = tried[deep < exact]  # where one surface goes under the other
+        return -np.linalg.norm(there - here), here, there, rim if len(rim) else here[None]
     shared = one ^ two
     if not shared.is_empty():
-        here, tried, deep = search(shared, depth)
-        there = max((nearest(here[None], c)[0] for c in (a, b)), key=lambda p: np.linalg.norm(p - here))
-        if np.linalg.norm(there - here) > exact:
-            rim = tried[deep < exact]  # where one surface goes under the other
-            return -np.linalg.norm(there - here), here, there, len(shared.decompose()), rim if len(rim) else here[None]
+        low, high = np.reshape(shared.bounding_box(), (2, 3))
+        *found, rim = deepest(shared)
+        if -found[0] < (high - low).min() / SAME:  # maybe one surface lies on the other. Then only slices of what they share show how deep it is
+            along = np.eye(3)[(high - low).argmax()]
+            thick = (high - low) * (1 - along * 15 / 16)
+            slices = sum((Manifold.cube(thick).translate(low + 2 * n * thick * along) for n in range(8)), Manifold())
+            *inner, around = deepest(shared ^ slices)
+            if inner[0] < min(SAME * found[0], -exact):
+                return *inner, 0, around
+        if -found[0] > exact:
+            return *found, len(shared.decompose()), rim
     gap = one.min_gap(two, near)
     if gap >= near:
         return None
@@ -114,6 +143,8 @@ def fact(amount, places, inside):
         return "touching"
     if amount > 0:
         return f"{size} gap"
+    if not places:
+        return f"overlap completely, up to {size} deep"
     if inside:
         return f"{inside} is inside {'second' if inside == 'first' else 'first'}, up to {size} deep"
     return f"overlap in {places} places, up to {size} deep" if places > 1 else f"overlap {size} deep"
@@ -148,15 +179,16 @@ def part_contacts(args, parts):
         raise Unreadable("Give at least two parts.")
     whole = np.ptp(bounds(parts), 0).max()
     near = NEAR * whole if args.near is None else args.near
-    if not near > 0:
-        raise Unreadable("Distance after --near must be greater than zero.")
+    if not 0 < near < np.inf:
+        raise Unreadable("Distance after --near must be a number greater than zero.")
     names = [p.name if p.name == p.group[1] else f"{p.group[1]} ({p.name})" for p in parts]
     solids = {}
     for number, part in enumerate(parts):
         points, faces = part.welded
         solid = Manifold(Mesh64(points, faces.astype("u8")))
-        if solid.status() == Error.NoError and not any(len(v) for k, v in surface(part)[0].items() if k != CROSSING):
-            solids[number] = solid
+        found, shapes = surface(part)
+        if solid.status() == Error.NoError and not any(len(v) for k, v in found.items() if k != CROSSING):
+            solids[number] = skin(solid) if shapes > 1 else solid
     pairs = []
     for i, j in combinations(solids, 2):
         if parts[i].group == parts[j].group:
@@ -174,8 +206,9 @@ def part_contacts(args, parts):
     broken = [name for number, name in enumerate(names) if number not in solids]
     count = f"{len(pairs)} {'pair' if len(pairs) == 1 else 'pairs'}" if pairs else "No pairs"
     facts = [f"{count} overlapping, touching or less than {length(near, 2)} apart."]
-    if len({p.group for p in parts}) < len(parts):
-        facts.append("Shapes in the same part are not compared.")
+    if held := [f"{name} ({count})" for (_, name), count in Counter(p.group for p in parts).most_common() if count > 1]:
+        more = f" and {len(held) - 4} more" if len(held) > 4 else ""
+        facts.append(f"Shapes inside the same part are not compared: {', '.join(held[:4])}{more}. Add --only PART to compare the shapes inside one part.")
     if broken:
         facts.append((f"Not measured (open or broken surface): {', '.join(broken)}. See file_summary.py.", TROUBLE))
     if pages > 1:

@@ -33,32 +33,33 @@ Where it lands:
 
   from      The view you read the place in: "front", "back", "left", "right", "top", "bottom", or [yaw, elevation] as written
             over the picture. The stroke lands on the clay you see there, even behind another part.
+            Where several parts meet, each needs a stroke of its own.
   at        The two numbers on the ruler: along the bottom, then up the side. A list of places makes one smooth path. It fades
             out half its width past each end.
   wide      How wide the stroke is, all the way across, measured along the surface. Halfway to its edge it moves half as far.
             A form that is only near stays put, like the other lip or a hand beside a hip.
   through   true also moves the clay behind, as deep as the stroke is wide. Use it for cloth, ears, fingers and walls; without it
             they thicken or tear. To bend a tip or hem, put "at" on its very end and make "wide" twice the length you want to bend.
-  mirror    true repeats the stroke across x = 0. Where the two overlap they melt together.
+  mirror    true repeats the stroke across x = 0. Where the two overlap they melt together, so nothing moves sideways on x = 0.
 
 If a stroke misses, or would push the clay through itself, nothing is saved. The message names it and says what to change.
 """
 import argparse
 import json
-import sys
 import time
 from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from build_clay import curve, glb, known, numbers, opened, primitive, save
 from creases import normals_to_write
-from file_summary import textured
+from file_summary import misfits, textured
 from model import File, Part, Unreadable, facing, known_parts, unit
-from picture import VIEWS, Camera, angle, draw, mark, on_paper, page, ruler
+from picture import VIEWS, Camera, angle, draw, mark, on_paper, page, ruler, start
 from reference_overlay import SPOT
-from soft_clay import Clay, gap, onto, sides, turned
+from soft_clay import Clay, cast, gap, onto, sides, turned
 from surface import surface
 
 DOES = "move", "swell", "smooth", "keep"
@@ -140,14 +141,16 @@ def land(clay, s, flip, say):
     axes = view.axes() * over[:, None]
     seen, found = clay.points[clay.faces] @ axes, []
     for place in curve(s["at"] @ [way * over for _, way in view.ruler()], s["wide"] / FINE) @ axes:
-        high = cast(seen, place[:2])
+        high = cast(seen, place[:2])[0]
         if len(high) < 2 and flip:
             raise Unreadable(f'{s["where"]} lands, but its mirrored copy misses. Move it, or remove "mirror" and add a stroke for the other side.')
         if len(high) < 2:
-            spots, far = onto(seen * [1, 1, 0], place * [1, 1, 0])
-            there = spots[far.argmin()]
-            raise Unreadable(f"{s['where']} misses. In that view there is no clay at {say(read_off(axes @ place, view))}. "
-                             f"The nearest is at {say(read_off(axes @ there, view))}.")
+            # A little inside a triangle that is not edge-on, so a stroke at that place is sure to land.
+            size = np.abs(facing(clay.points, clay.faces) @ axes[:, 2])
+            flat = seen[size > 1e-6 * size.max()] * [1, 1, 0]
+            spots, far = onto(0.99 * flat + 0.01 * flat.mean(1, keepdims=True), place * [1, 1, 0])
+            here, there = (say([axes @ spot @ way for _, way in view.ruler()]) for spot in (place, spots[far.argmin()]))
+            raise Unreadable(f"{s['where']} misses. In that view there is no clay at {here}. The nearest is at {there}.")
         found.append([[*place[:2], z] for z in (high[0], max(high[1], high[0] - s["wide"]))])
     front, back = (np.array(found) @ axes.T).transpose(1, 0, 2)
     for a, b in pairwise(front):
@@ -157,33 +160,18 @@ def land(clay, s, flip, say):
     return front, back
 
 
-def seeded(front, back, through, wide):
-    """The places a stroke is measured from. With `through` some lie inside the clay, so all of it moves as one."""
-    deep = np.linalg.norm(back - front, axis=1).max() / wide if through else 0
-    rows = []
-    for t in np.linspace(0, 1, int(np.ceil(8 * deep)) + 1):
-        # On the surface they are so close together that the sides of a path do not come out rippled.
-        close = t == 0 or t == 1 and deep < 0.99
-        rows.append(curve(front + t * (back - front), wide / FINE / (8 if close else 1)))
-    return np.concatenate(rows)
+def measured(clay, front, back, through, wide):
+    """What a stroke is measured from: places on the clay, close together so the sides of a path do not come out rippled.
 
-
-def cast(seen, place):
-    """How high each surface is above a place in a view. Highest first."""
-    q = seen - [*place, 0]
-    q = q[(q[..., :2].min(1) <= 0).all(1) & (q[..., :2].max(1) >= 0).all(1)]
-    x, y, z = q.transpose(2, 0, 1)
-    weight = np.roll(x, -1, 1) * np.roll(y, -2, 1) - np.roll(y, -1, 1) * np.roll(x, -2, 1)
-    area = weight.sum(1)
-    hit = (weight * np.sign(area)[:, None] >= -1e-9 * np.abs(area)[:, None]).all(1) & (area != 0)
-    high = np.unique((weight * z).sum(1)[hit] / area[hit])[::-1]
-    # A place on the edge between two faces hits both, and rounding can set those a hair apart. Even the thinnest sheet is thicker.
-    return high[np.append(True, -np.diff(high) > 1e-6 * np.ptp(seen[..., 2]))[:len(high)]]
-
-
-def read_off(place, view):
-    """The two numbers a ruler shows for a place."""
-    return [place @ way for _, way in view.ruler()]
+    With `through` it is measured from the lines between front and back, and those places are the clay on both sides of them.
+    """
+    front, back = np.split(curve(np.c_[front, back], wide / FINE / 8), 2, 1)
+    if not through:
+        return front, None
+    inside = np.concatenate([front[::8] + t * (back[::8] - front[::8]) for t in np.linspace(0, 1, 9)])
+    rows, spots = clay.under(inside)
+    ends = clay.across(rows, spots, wide)[0]
+    return np.concatenate([spots, ends[np.isfinite(ends).all(1)]]), (front, back)
 
 
 # What a stroke does
@@ -205,16 +193,11 @@ def apply(clay, s, kept, say):
     The points come once for the stroke and once for its mirrored copy. `kept` holds what must not move: places and how far around them.
     """
     first, clay, half, fine = clay, Clay(clay.points, clay.faces, clay.shading), s["wide"] / 2, s["wide"] / FINE
-    path, back = land(clay, s, False, say)
-    middle = s["mirror"] and np.abs(path[:, 0]).max() <= fine
-    if middle:  # both copies are one stroke, right on the middle
-        path, back = path * [0, 1, 1], back * [0, 1, 1]
-    seeds = [seeded(path, back, s["through"], s["wide"])]
-    if s["mirror"] and not middle:
-        seeds.append(seeded(*land(clay, s, True, say), s["through"], s["wide"]))
+    lands = [land(clay, s, flip, say) for flip in (False, True)[:1 + s["mirror"]]]
+    path, seeds = lands[0][0], [measured(clay, *ends, s["through"], s["wide"]) for ends in lands]
     wide = 1.25 * half if s["does"] == "smooth" else half  # it also needs the clay just outside
     while True:
-        far, near = zip(*(clay.reach(places, wide, s["through"]) for places in seeds))
+        far, near = zip(*(clay.reach(places, wide, core) for places, core in seeds))
         near = np.any(near, 0)
         clay.swap(near)
         side, edges = sides(clay.faces, len(clay.points))
@@ -223,7 +206,7 @@ def apply(clay, s, kept, say):
         if not wanted.any():
             spots = [clay.points[d < half] for d in far]
             if s["does"] == "keep":
-                kept += [(places, half, s["through"]) for places in seeds]
+                kept += [(places, half, core) for places, core in seeds]
                 return first, path, spots, np.zeros((1, 3))
             by = moves(clay, s, seeds, far, clay.faces[near], kept)
             # A stroke stretches some triangles. Those are halved too.
@@ -232,7 +215,7 @@ def apply(clay, s, kept, say):
             long = np.maximum(long, after)
         if not wanted.any():
             if not np.linalg.norm(by, axis=1).max() > 1e-6 * np.abs(clay.points).max():
-                raise Unreadable(f'{s["where"]} moves nothing. Give it a larger amount, or place it where "keep" leaves it room.')
+                raise Unreadable(f'{s["where"]} moves nothing. Give it a larger amount, place it farther from any "keep", or with "mirror" move it off x = 0.')
             moved = by[clay.faces].any(2)
             rows = moved.any(1)
             shading = turned(clay.points, clay.faces[rows], clay.shading[rows], by)
@@ -251,21 +234,21 @@ def apply(clay, s, kept, say):
 def moves(clay, s, seeds, far, faces, kept):
     """How far a stroke moves every point. `faces` are those it reaches."""
     half, fine = s["wide"] / 2, s["wide"] / FINE
-    shares = np.array([fade(d / half) for d in far])
+    shares = np.array([evened(d, half) if s["does"] == "smooth" else fade(d / half) for d in far])
     loose = np.ones(len(clay.points))
-    for places, room, through in kept:
-        loose *= 1 - fade((clay.reach(places, room + half / 2, through)[0] - room) / (half / 2))
-    # Where a stroke and its mirrored copy overlap they melt together, so the middle does not move twice as far.
-    share = loose * (1 - (1 - shares).prod(0))
+    for places, room, core in kept:
+        loose *= 1 - fade((clay.reach(places, room + half / 2, core)[0] - room) / (half / 2))
     if s["does"] == "move":
-        ways = s["move"] * np.array([[1, 1, 1], [-1, 1, 1]])[:len(shares)]
-        return (share / np.maximum(shares.sum(0), 1e-300))[:, None] * (shares.T @ ways)
-    if s["does"] == "swell":
-        return s["swell"] * share[:, None] * clay.outward(faces, max(2 * fine, abs(s["swell"])))
-    by = np.zeros_like(clay.points)
-    for d, places in zip(far, seeds):
-        by += evened(d, half)[:, None] * (carried_on(clay, s, d, places[0], faces) - clay.points)
-    return s["smooth"] * loose[:, None] * by
+        ways = s["move"] * np.array([[[1, 1, 1]], [[-1, 1, 1]]])[:len(far)]
+    elif s["does"] == "swell":
+        ways = s["swell"] * clay.outward(faces, max(2 * fine, abs(s["swell"])))[None]
+    else:
+        ways = s["smooth"] * np.array([carried_on(clay, s, d, places[0], faces) - clay.points for d, (places, _) in zip(far, seeds)])
+    # A stroke and its mirrored copy melt together. The nearer one counts more, and all where it is full, so together they are no
+    # wider and go no farther than each would alone, also right on the middle.
+    weight = shares / np.maximum(1 - shares, 1e-6)
+    share = loose * (weight * shares).sum(0) / np.maximum(weight.sum(0), 1e-300)
+    return (share / np.maximum(shares.sum(0), 1e-300))[:, None] * (shares[:, :, None] * ways).sum(0)
 
 
 def carried_on(clay, s, far, middle, faces):
@@ -297,29 +280,20 @@ def carried_on(clay, s, far, middle, faces):
 def thinned(clay, by):
     """How thick the clay was and is now, where a stroke thinned it most. Measured straight in at about a hundred places.
 
-    Both ends of a measure move with the clay, so a nose pulled out of a head does not count as thin.
+    Only what was on the far side before counts, so the two sides of a nose pulled out of a head are not a thin wall.
     """
-    faces, points = clay.faces, clay.points - by
+    faces, before = clay.faces, Clay(clay.points - by, clay.faces, clay.shading)
     far = np.linalg.norm(by[faces].mean(1), axis=1)
-    rows = np.flatnonzero(far > far.max() / 4)
-    rows = rows[::len(rows) // 100 + 1]
-    starts, ways, worst = points[faces[rows]].mean(1), -unit(facing(points, faces[rows])), (1, 1)
-    # A stroke cannot halve clay that is more than four times as thick as it moves.
-    corners, room = points[faces], 4 * far.max()
-    close = np.flatnonzero(((corners.max(1) > starts.min(0) - room) & (corners.min(1) < starts.max(0) + room)).all(1))
-    a, one, two = corners[close, 0], corners[close, 1] - corners[close, 0], corners[close, 2] - corners[close, 0]
-    for row, start, way in zip(rows, starts, ways):
-        # Where the line goes through every face: at a + u * one + v * two, `deep` from the start.
-        across, down = np.cross(way, two), np.cross(start - a, one)
-        size = (one * across).sum(1)
-        size[size == 0] = np.nan
-        u, v, deep = ((start - a) * across).sum(1) / size, down @ way / size, (two * down).sum(1) / size
-        hit = np.flatnonzero((np.minimum(np.minimum(u, v), 1 - u - v) >= -1e-9) & (deep > 0) & (close != row))
-        if len(hit):
-            k = hit[deep[hit].argmin()]
-            left = np.linalg.norm(by[faces[row]].mean(0) - deep[k] * way - [1 - u[k] - v[k], u[k], v[k]] @ by[faces[close[k]]])
-            worst = min(worst, (deep[k], left), key=lambda pair: pair[1] / pair[0])
-    return worst
+    rows = np.argsort(-far, kind="stable")[:(far > far.max() / 4).sum()]
+    rows, thick = rows[::len(rows) // 100 + 1], []
+    for shape in (before, clay):
+        spots = shape.points[faces[rows]].mean(1)
+        # A stroke cannot halve clay that is more than four times as thick as it moves.
+        ends, other = shape.across(rows, spots, 4 * far.max())
+        thick.append(np.linalg.norm(ends - spots, axis=1))
+    way = unit(facing(before.points, faces))
+    wall = np.isfinite(np.sum(thick, 0)) & ((way[rows] * way[other]).sum(1) < -0.8)
+    return min(zip(*np.array(thick)[:, wall]), key=lambda pair: pair[1] / pair[0], default=(1, 1))
 
 
 def wrong(part, clay):
@@ -329,28 +303,34 @@ def wrong(part, clay):
 
 
 def brush(part, strokes, say):
-    """The clay before the first stroke and after each one, and what each did: its path, the points it reached, how far it moved them and `thinned`."""
-    states, landed, kept = [Clay(*part.welded, None if part.normals is None else part.shading[part.whole])], [], []
-    if (place := wrong(part, states[0])) is not None:
+    """The clay before the first stroke and after each one, what each did, and whether all of it is shaded anew.
+
+    What a stroke did is its path, the points it reached, how far it moved them and `thinned`.
+    """
+    if (place := wrong(part, Clay(*part.welded))) is not None:
         raise Unreadable(f"{part.name} already has a broken surface near {say(place)}. Repair it first. file_summary.py shows every spot.")
-    for s in strokes:
-        clay, path, spots, by = apply(states[-1], s, kept, say)
-        if by.any() and (place := wrong(part, clay)) is not None:
-            deep = np.linalg.norm(np.subtract(*land(states[-1], s, False, say)), axis=1).min()
-            thin = not s["through"] and s["does"] != "smooth" and deep < 0.99 * s["wide"]
-            fix = [f'The clay is only {say(deep)} thick there. "through": true moves both sides together.'] if thin else []
-            for half in range(1, 7):
-                amount = s[s["does"]] / 2 ** half
-                clay, _, _, by = apply(states[-1], {**s, s["does"]: amount}, kept, say)
-                was, left = thinned(clay, by)
-                if left >= was / 2 and wrong(part, clay) is None:
-                    fix.append(f'"{s["does"]}": {f"{amount:g}" if s["does"] == "smooth" else say(amount)} works and keeps at least half the thickness.')
-                    break
-            fix = " ".join(fix) or "Make it wider, or place it somewhere else."
-            raise Unreadable(f"{s['where']} pushes the clay through itself near {say(place)}. {fix} Nothing was saved.")
-        states.append(clay)
-        landed.append((path, spots, np.linalg.norm(by, axis=1).max(), thinned(clay, by) if by.any() else (1, 1)))
-    return states, landed
+    # Shading that rounds off a sharp edge only fits large triangles. If it does not fit in the end, the strokes start again from shading that does.
+    for shading in [None] if part.normals is None else [part.shading[part.whole], None]:
+        states, landed, kept = [Clay(*part.welded, shading)], [], []
+        for s in strokes:
+            clay, path, spots, by = apply(states[-1], s, kept, say)
+            if by.any() and (place := wrong(part, clay)) is not None:
+                deep = np.linalg.norm(np.subtract(*land(states[-1], s, False, say)), axis=1).min()
+                thin = not s["through"] and s["does"] == "move" and deep < 0.99 * s["wide"]
+                fix = [f'The clay is only {say(deep)} thick there. "through": true moves both sides together.'] if thin else []
+                for half in range(1, 7):
+                    amount = s[s["does"]] / 2 ** half
+                    clay, _, _, by = apply(states[-1], {**s, s["does"]: amount}, kept, say)
+                    was, left = thinned(clay, by)
+                    if left >= was / 2 and wrong(part, clay) is None:
+                        fix.append(f'"{s["does"]}": {f"{amount:g}" if s["does"] == "smooth" else say(amount)} works and keeps at least half the thickness.')
+                        break
+                fix = " ".join(fix) or "Make it wider, or place it somewhere else."
+                raise Unreadable(f"{s['where']} pushes the clay through itself near {say(place)}. {fix} Nothing was saved.")
+            states.append(clay)
+            landed.append((path, spots, np.linalg.norm(by, axis=1).max(), thinned(clay, by) if by.any() else (1, 1)))
+        if shading is None or not len(misfits(Part(part.name, clay.points, clay.faces, normals=clay.shading))):
+            return states, landed, shading is None and part.normals is not None
 
 
 # Saving
@@ -395,11 +375,11 @@ def put(file, part, clay):
 def hidden(part, camera, place):
     """How much clay and air is in front of a place in a view."""
     seen, place = part.points[part.faces] @ camera.axes(), place @ camera.axes()
-    return max([*cast(seen, place[:2]), place[2]]) - place[2]
+    return max([*cast(seen, place[:2])[0], place[2]]) - place[2]
 
 
-def show(part, strokes, states, landed, meters):
-    """Every stroke in a row: before, with a ring around the clay it reaches, after, and after from the side."""
+def show(part, strokes, states, landed, meters, others):
+    """Every stroke in a row: before, with a ring around the clay it reaches, after, and after from the side. Other parts are faint."""
     rows, parts = [], [Part(part.name, clay.points, clay.faces, normals=None if part.normals is None else clay.shading) for clay in states]
     for s, before, after, (path, spots, *_) in zip(strokes, parts, parts[1:], landed):
         center, view = (path.min(0) + path.max(0)) / 2, s["from"]
@@ -409,7 +389,9 @@ def show(part, strokes, states, landed, meters):
         side = min((Camera(view.yaw + turn, 0, tuple(center), height) for turn in (90, -90)), key=lambda camera: hidden(before, camera, path[len(path) // 2]))
         row = []
         for shape, camera, when in [(before, front, "before"), (after, front, "after"), (after, side, "after")][:1 if s["does"] == "keep" else 3]:
-            tile = on_paper(draw([shape], camera, (420, 420)))
+            around = draw(others, camera, (420, 420))
+            around.putalpha(around.getchannel("A").point(lambda full: full // 3))
+            tile = on_paper(Image.alpha_composite(around, draw([shape], camera, (420, 420))))
             if when == "before":
                 for reached in spots:
                     mark(tile, camera.project(reached, tile.size), SPOT)
@@ -440,35 +422,32 @@ def brush_clay(model, source, out, picture=None):
             continue
         confirm_plain(file, part)
         strokes = wanted[part.name]
-        states, landed = brush(part, strokes, say)
+        states, landed, anew = brush(part, strokes, say)
         put(file, part, states[-1])
         for s, (path, _, most, (was, left)) in zip(strokes, landed):
             line = f"{s['where']}: landed at {say(path[0])}" + (f" to {say(path[-1])}" if len(path) > 1 else "")
             line += f" and moved the clay up to {say(most)}." if most else "."
             said.append(line + (f" Warning: it thinned the wall from {say(was)} to {say(left)}." if left < was / 2 else ""))
+        if anew:
+            said.append(f"{part.name}: its old shading no longer fit the new shape, so the whole part was reshaded.")
         if picture:
-            rows += show(part, strokes, states, landed, meters)
+            rows += show(part, strokes, states, landed, meters, [p for p in file.parts if p is not part])
     save(out, glb(file.json, file.bytes))
     if picture:
-        sheet = page("Strokes", ["Only the brushed part is shown. The green ring marks the clay each stroke reaches. When a stroke moves clay, the third frame shows the same spot from the side."], rows)
+        sheet = page("Strokes", ["Other parts are faint, even where they are in front. The green ring marks the clay each stroke reaches. When a stroke moves clay, the third frame shows the same spot from the side."], rows)
         try:
             picture.parent.mkdir(parents=True, exist_ok=True)
             sheet.save(picture)
         except OSError as e:
             raise Unreadable(f"Could not save {picture.name}: {e.strerror or e}.") from None
-    return "\n".join([f"{out}: {len(said)} {'stroke' if len(said) == 1 else 'strokes'}, made in {time.perf_counter() - start:.1f} s.", *said])
+    count = sum(map(len, wanted.values()))
+    return "\n".join([f"{out}: {count} {'stroke' if count == 1 else 'strokes'}, made in {time.perf_counter() - start:.1f} s.", *said])
 
 
 if __name__ == "__main__":
-    for stream in (sys.stdout, sys.stderr):  # Windows cannot pipe every name otherwise
-        stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", type=Path, metavar="MODEL.glb")
     ap.add_argument("strokes", type=Path, metavar="STROKES.json")
     ap.add_argument("--out", type=Path, required=True, metavar="NEW.glb")
     ap.add_argument("--show", type=Path, metavar="PICTURE.png", help="draw every stroke before and after, with a ring around the clay it reaches")
-    args = ap.parse_args()
-    try:
-        print(brush_clay(args.model, args.strokes, args.out, args.show))
-    except Unreadable as e:
-        raise SystemExit(str(e)) from None
+    start(lambda args: brush_clay(args.model, args.strokes, args.out, args.show), ap)

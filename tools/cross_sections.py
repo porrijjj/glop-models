@@ -124,7 +124,9 @@ def cut_planes(parts, axes, yaw, places, low, high):
 
 
 def cut_picture(parts, camera, at, paint, numbers=False):
-    """One cut through the parts on a grid, the ends of every opening in it in pixels, and whether parts overlap."""
+    """One cut through the parts on a grid, the ends of every opening in it in pixels, and whether parts overlap. `paint` is for each group."""
+    groups = list(dict.fromkeys(p.group for p in parts))
+    which = np.array([groups.index(p.group) for p in parts])
     axes, reach, big = camera.axes(), camera.height, SIZE * 2
     middle, grid = np.array(camera.center) @ axes[:, :2], step(reach)
 
@@ -139,14 +141,15 @@ def cut_picture(parts, camera, at, paint, numbers=False):
     cuts = [cut(p, axes, at) for p in parts]
     gaps = [openings(lines) for lines in cuts]
     cuts, loose = [pixels(lines) for lines in cuts], pixels(np.concatenate(gaps))
-    insides = [filled(np.concatenate([lines, pixels(gap)]), big, big) for lines, gap in zip(cuts, gaps)]
+    insides = np.array([filled(np.concatenate([lines, pixels(gap)]), big, big) for lines, gap in zip(cuts, gaps)])
+    insides = [insides[which == number].any(0) for number in range(len(groups))]
     for color, inside in zip(paint, insides):
         tile.paste(color, mask=Image.fromarray(inside * np.uint8(110)))
     shared = np.sum(insides, 0) > 1
     tile.paste(INK, mask=Image.fromarray(shared * np.uint8(150)))
-    for color, lines in zip(paint, cuts):
+    for number, lines in zip(which, cuts):
         for (a, b) in lines:
-            pen.line([tuple(a), tuple(b)], color, 4)
+            pen.line([tuple(a), tuple(b)], paint[number], 4)
     tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
     if numbers:
         ruler(tile, camera, lines=False)
@@ -175,7 +178,8 @@ def cross_sections(args, parts):
         names = [length(p, digits) for p in places]
         if len(set(names)) == len(set(places)):
             break
-    paint, camera = colors(len(parts)), Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach)
+    groups = list(dict.fromkeys(p.group for p in parts))
+    paint, camera = colors(len(groups)), Camera(yaw, elevation, tuple(axes[:, :2] @ middle), reach)
 
     overlap, opened, ringed, tiles = False, 0, False, []
     for number, (at, name) in enumerate(zip(places, names), 1):
@@ -199,7 +203,7 @@ def cross_sections(args, parts):
         notes.append("Every cut outline is closed. Empty space inside an outline marks a dip or hollow.")
     said = " ".join(n if isinstance(n, str) else n[0] for n in notes)
     if len(parts) > 1:
-        notes += [(p.name, color) for p, color in zip(parts, paint)]
+        notes += [(name, color) for (_, name), color in zip(groups, paint)]
     key = cut_planes(parts, axes, yaw, places, low, high)
     return page("Cross sections", notes, in_rows([(key, "Cut planes"), *tiles], 4)), f"{args.out}: {said}", True
 

@@ -7,11 +7,11 @@ normals, names and materials stay as they are. Make every part in its final plac
 """
 import argparse
 import re
-import sys
 from pathlib import Path
 
 from build_clay import glb, save
 from model import Unreadable, contents
+from picture import start
 
 # Which list in the file a number under each of these names is a place in.
 PLACE_IN = {"bufferView": "bufferViews", "camera": "cameras", "children": "nodes", "index": "textures", "indices": "accessors",
@@ -39,8 +39,15 @@ def add(whole, start, path, doc, size):
             raise Unreadable(f"{path.name} has {what}, which cannot be joined. Export it again without that.")
     if any(v["buffer"] or v.get("byteOffset", 0) + v["byteLength"] > size for v in doc.get("bufferViews", [])):
         raise Unreadable(f"{path.name} is not a complete GLB file.")
-    triangles = 0
-    for surface in (s for n in doc.get("nodes", []) if "mesh" in n for s in doc["meshes"][n["mesh"]]["primitives"]):
+    nodes, triangles = doc.get("nodes", []), 0
+    below = {c for n in nodes for c in n.get("children", [])}
+    scene = doc["scenes"][0] if doc.get("scenes") else {"nodes": [n for n in range(len(nodes)) if n not in below]}
+    shown = list(scene.get("nodes", []))
+    for at, n in enumerate(shown):  # grows as it goes, until everything in the scene is in it
+        if n in shown[:at]:
+            raise Unreadable(f"{path.name} lists node {n} twice.")
+        shown += nodes[n].get("children", [])
+    for surface in (s for n in shown if "mesh" in nodes[n] for s in doc["meshes"][nodes[n]["mesh"]]["primitives"]):
         count = doc["accessors"][surface["indices"] if "indices" in surface else surface["attributes"]["POSITION"]]["count"]
         triangles += {4: count // 3, 5: count - 2, 6: count - 2}.get(surface.get("mode", 4), 0)
     if not triangles:
@@ -54,10 +61,12 @@ def add(whole, start, path, doc, size):
     doc["bufferViews"] = [{**v, "byteOffset": start + v.get("byteOffset", 0)} for v in doc["bufferViews"]]
     for k in set(LISTS) - {"materials"}:
         whole[k] += moved(doc.get(k, []), to)
-    below = {c for n in doc["nodes"] for c in n.get("children", [])}
-    scene = doc["scenes"][0] if doc.get("scenes") else {"nodes": [n for n in range(len(doc["nodes"])) if n not in below]}
+    asset = doc.get("asset", {})
+    extras = {k: v["extras"] for k, v in (("file", doc), ("asset", asset), ("scene", scene)) if "extras" in v}
     whole["scenes"][0]["nodes"].append(len(whole["nodes"]))
-    whole["nodes"].append({**{k: v for k, v in scene.items() if k != "nodes"}, "name": path.stem, "children": moved(scene["nodes"], to, "children")})
+    whole["nodes"].append({"name": path.stem, "children": moved(scene["nodes"], to, "children"), **({"extras": extras} if extras else {})})
+    rights = dict.fromkeys(line for a in (whole["asset"], asset) for line in a.get("copyright", "").splitlines())
+    whole["asset"] |= {"copyright": "\n".join(rights)} if rights else {}
     for k in ("extensionsUsed", "extensionsRequired"):
         whole[k] = sorted({*whole[k], *doc.get(k, [])})
     return triangles
@@ -67,7 +76,7 @@ def join_parts(paths, out):
     """Join the files, save the whole, and say what was made."""
     if out.suffix.lower() != ".glb":
         raise Unreadable("Name the model something.glb.")
-    whole, data, triangles = {k: [] for k in (*LISTS, "extensionsUsed", "extensionsRequired")} | {"scenes": [{"nodes": []}]}, b"", 0
+    whole, data, triangles = {k: [] for k in (*LISTS, "extensionsUsed", "extensionsRequired")} | {"asset": {"version": "2.0"}, "scenes": [{"nodes": []}]}, b"", 0
     for number, path in enumerate(paths):
         if path.exists() and out.exists() and path.samefile(out):
             raise Unreadable(f"--out would overwrite {path.name}. Choose a different output path.")
@@ -79,18 +88,12 @@ def join_parts(paths, out):
         except (AttributeError, KeyError, IndexError, TypeError, ValueError) as e:
             raise e if isinstance(e, Unreadable) else Unreadable(f"{path.name} is damaged: {e!r}.") from None
         data += numbers + b"\0" * (-len(numbers) % 4)
-    save(out, glb({"asset": {"version": "2.0"}, "scene": 0, **{k: v for k, v in whole.items() if v}}, data))
+    save(out, glb({"scene": 0, **{k: v for k, v in whole.items() if v}}, data))
     return f"{out}: {len(paths)} {'part' if len(paths) == 1 else 'parts'}, {triangles:,} triangles."
 
 
 if __name__ == "__main__":
-    for stream in (sys.stdout, sys.stderr):  # Windows cannot pipe every name otherwise
-        stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("models", type=Path, nargs="+", metavar="PART.glb")
     ap.add_argument("--out", type=Path, required=True, metavar="WHOLE.glb")
-    args = ap.parse_args()
-    try:
-        print(join_parts(args.models, args.out))
-    except Unreadable as e:
-        raise SystemExit(str(e)) from None
+    start(lambda args: join_parts(args.models, args.out), ap)

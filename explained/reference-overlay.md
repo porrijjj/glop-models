@@ -8,7 +8,7 @@ This tool stacks the clay right on top of a reference picture from the same came
 - **Model:** the plain clay seen from the matching camera angle.
 - **Model over reference:** both stacked together, with red and blue differences on cut-out references, or a bright colored outline when the reference has a full background.
 
-The sheet also prints overall width, height and outline differences as rough pointers, though your own eye decides whether the shape matches.
+The sheet also prints how far off the clay is from the reference (usually along the side not used to fit the scale) and the outline difference as rough pointers, though your own eye decides whether the shape matches.
 
 ## Locking two landmarks when one part is off
 

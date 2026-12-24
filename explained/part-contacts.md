@@ -1,4 +1,4 @@
-Think of holding a magnifying glass up to every seam where two parts meet, then cutting each seam open so nothing hides inside. Pairs closest to just touching appear first, because a hair's gap or a hair's overlap is where mistakes hide.
+Think of holding a magnifying glass up to the tightest spot where two parts meet, then cutting that spot open so nothing hides inside. Pairs closest to just touching appear first, because a hair's gap or a hair's overlap is where mistakes hide.
 
 ![Each pair shows the blue body and orange scarf up close and cut open, with red rings marking the narrowest gap or deepest overlap.](contacts-penguin.png)
 
@@ -9,7 +9,7 @@ Think of holding a magnifying glass up to every seam where two parts meet, then 
 - **Red rings:** circle the narrowest gap or deepest overlap so your eye lands right on the tightest spot.
 - **Up to eight pairs per page:** the picture shows eight pairs at a time to keep every close-up readable, while the full list prints every pair.
 
-![Coloring each part differently makes spots where the body pokes through the scarf stand out immediately.](contacts-colors.png)
+![The turnaround sheet's per-part color view makes spots where the body pokes through the scarf stand out at a glance.](contacts-colors.png)
 
 ## Good for hidden gaps and subtle collisions
 
@@ -18,5 +18,5 @@ Outside views easily hide a tiny floating gap behind a collar or two parts quiet
 ## What part contacts cannot decide for you
 
 - **Measurements only:** the tool gives distances and overlap depths, while the reviewer decides against the reference whether two parts should touch, overlap or leave air between them.
-- **One spot per pair:** when two parts overlap in several places, the picture shows only the deepest spot.
+- **One spot per pair:** the tool shows only one spot for each pair: the deepest overlap if they overlap anywhere, or the narrowest gap if they do not. A collar pushed sideways can sink in on one side and float loose on the other, and only the sunken side appears.
 - **Broken parts stay unmeasured:** if a part has an open or broken surface, the page names it in red and skips measuring it until the surface is sealed.

@@ -62,6 +62,7 @@ def misfits(part):
     """The corners of every face whose normals cannot belong to this shape, or are no direction at all.
 
     However a shape is smoothed or creased, a normal leans about as far from the middle of the faces around it as they do, or less.
+    Some programs go past that at one corner, but none turns a normal away from every face around it.
     """
     if part.normals is None:
         return np.empty((0, 3, 3))
@@ -73,8 +74,8 @@ def misfits(part):
         return np.degrees(np.arccos(np.clip((ways.reshape(-1, 3) * middle[place]).sum(1), -1, 1)))
     most = np.zeros(len(points))
     np.maximum.at(most, place, lean(np.repeat(way, 3, 0)))
-    far = (lean(normals) > most[place] + LEAN).reshape(-1, 3).all(1)
-    return points[faces[far | (normals == 0).all(2).any(1) & way.any(1)]]
+    past = (lean(normals) - most[place]).reshape(-1, 3)
+    return points[faces[(past > LEAN).all(1) | (past > 90).any(1) | (normals == 0).all(2).any(1) & way.any(1)]]
 
 
 def faults(found, near):
