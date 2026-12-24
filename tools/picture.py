@@ -354,14 +354,19 @@ def start(tool, ap):
         raise SystemExit(str(e)) from None
 
 
+def spare(out, *paths):
+    """Never save over a file the tool reads."""
+    for path in paths:
+        if path.exists() and out.exists() and path.samefile(out):
+            raise Unreadable(f"--out would overwrite {path.name}. Choose a different output path.")
+
+
 def run(tool, ap):
     """Run a tool that draws a picture."""
     def drawn(args):
         if args.out.suffix.lower() != ".png":
             raise Unreadable("Name the picture something.png.")
-        for path in [*args.models, *filter(None, [getattr(args, "reference", None)])]:
-            if path.exists() and args.out.exists() and path.samefile(args.out):
-                raise Unreadable(f"--out would overwrite {path.name}. Choose a different output path.")
+        spare(args.out, *args.models, *filter(None, [getattr(args, "reference", None)]))
         sheet, words, fine = tool(args, read(args.models, args.only))
         try:
             args.out.parent.mkdir(parents=True, exist_ok=True)
