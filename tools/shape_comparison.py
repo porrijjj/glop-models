@@ -482,7 +482,7 @@ def shape_comparison(args, parts):
     closer, told = [], []
     for i, bend in enumerate(found, 1):
         near = Image.new("RGB", (WIDE, WIDE), "white")
-        half = max(2 * around, *[np.abs(o.line - bend.at).min() + around for o in others])  # all outlines are in it
+        half = max([2 * around, *[np.abs(o.line - bend.at).min() + around for o, on in zip(others, bend.shown) if on]])  # every outline that shows the place is in it
         at = lines(near, [*colored, (INK, model)], bend.at - half * (1 + 1j), WIDE / (2 * half), 4)
         labels(near, {}, [at(bend.at)], around * WIDE / (2 * half), [(i, bend)])
         text = f"{i}. {bend.words()}"

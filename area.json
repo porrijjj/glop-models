@@ -112,7 +112,7 @@
     {
       "id": "turnaround-views",
       "name": "Turnaround views",
-      "about": "Pictures of one design with straight front and side views, including a generated turnaround or a sheet with slight disagreements where notes say which view wins for each size, so outlines lay over each other directly. Choose Angled views when no straight front and side views exist, Unrelated views when several individuals guide proportions together, or Single view when you have only one view.",
+      "about": "Pictures of one design with two or more straight views (such as front and side, front and back, or side and top), including a generated turnaround or a sheet with slight disagreements where notes say which view wins for each size, so outlines lay over each other directly. Choose Angled views when there are fewer than two straight views, Unrelated views when several individuals guide proportions together, or Single view when you have only one view.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -122,7 +122,7 @@
     {
       "id": "angled-views",
       "name": "Angled views",
-      "about": "Two or more pictures of the same single subject from unplanned angles, with no straight front and side views; the pose may differ between pictures, and the camera must be worked out before comparing outlines. Choose Turnaround views once straight front and side views exist, Unrelated views when the pictures show different individuals, or Single view when you have only one view.",
+      "about": "Two or more pictures of the same single subject without two straight views; the pose may differ between pictures, and the camera must be worked out before comparing outlines. Choose Turnaround views once two or more straight views exist, Unrelated views when the pictures show different individuals, or Single view when you have only one view.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -546,6 +546,11 @@
       ],
       "stages": [
         "blockout"
+      ],
+      "tags": [
+        "turnaround-views",
+        "angled-views",
+        "single-view"
       ],
       "run": "python tools/depth_map.py MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png",
       "files": [

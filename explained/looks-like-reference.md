@@ -1,10 +1,10 @@
-Hold the clay next to the reference picture, and it should look like the same thing at a glance. The outer edge, the size of each part and where features sit should all line up.
+Hold the clay next to its reference set, and it should look like the same subject at a glance. Proportions, landmarks and curves should match the pictures in the way that fits the set.
 
 ![The middle penguin matches the reference on the left, while the right one has an oversized head and a long flipper.](looks-good-and-off.png)
 
 ## Big proportions set the likeness
 
-When this goes right, the main masses sit at the right width, height and balance across every main view. When it goes wrong, a head runs too large, feet sit too narrow or a beak starts too low, making the model feel like a different creature even if the clay looks smooth.
+When this goes right, the main masses sit at the right width, height and balance. With turnaround or angled views of one design, the outline and proportions match directly across views; with **Unrelated views**, different individuals never share one exact outline, so shared relative proportions and curves count; with a **Single view**, the clay matches that view while depth and hidden sides are reviewed on whether they are believable. When proportions go wrong, a head runs too large, feet sit too narrow or a beak starts too low, making the model feel like a different creature even if the clay looks smooth.
 
 ## How to compare clay with a picture
 
