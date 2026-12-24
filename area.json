@@ -476,18 +476,13 @@
     {
       "id": "reference-overlay",
       "name": "Reference overlay",
-      "use": "Places the reference, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use it when the pictures show this exact design to spot outline and proportion drift; when pictures do not match one exact design or a curve looks off despite a close overlay, use Shape comparison.",
+      "use": "Places a reference picture, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use the outline overlay when pictures show this exact design, and use the side-by-side matched render even with photos of different individuals (ignoring the overlay) to compare forms and close-ups by eye; for relative spans and curves across individuals, or curves missed by an overlay, use Shape comparison.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
       ],
       "stages": [
         "blockout"
-      ],
-      "tags": [
-        "turnaround-views",
-        "angled-views",
-        "single-view"
       ],
       "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png",
       "files": [

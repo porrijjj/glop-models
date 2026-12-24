@@ -102,13 +102,13 @@ class Bend:
         else:
             how, side = "Sharper curve", 1
             if self.pictures[-1] <= -LEAST / 2:
-                how, side = "Opposite curve", 0
+                how = "Opposite"
         return f"{how}: model {degrees([self.model], side)}, picture{'s' if len(self.pictures) > 1 else ''} {degrees(self.pictures, side)}"
 
 
 def degrees(bends, side):
-    """The least to the most of these bends. Side is the one the words are about, 1 or -1. With 0 they already say that it is the other one."""
-    low, high = sorted(round(v * side if side else abs(v)) for v in (min(bends), max(bends)))
+    """The least to the most of these bends. Side is the one the words are about, 1 or -1."""
+    low, high = sorted(round(v * side) for v in (min(bends), max(bends)))
     if high <= 0 > low:
         return degrees([-low, -high], 1) + " the other way"
     return f"{high}°" if low == high else f"{-low}° the other way to {high}°" if low < 0 else f"{low}° to {high}°"
@@ -492,6 +492,7 @@ def shape_comparison(args, parts):
 
     notes = [f"Turned and scaled until {base[0]} and {base[1]} match. Black is the model. Camera: {cameras[0].label}."]
     if marks["outline"]:
+        where = f"compared from {marks['outline'][0]} to {marks['outline'][-1]} (nothing else was looked at)"
         them, fewer = f"{'every' if several else 'the'} picture", ""
         if compared - whole >= 0.05 or any(len(b.pictures) < len(others) for b in found):
             them, fewer = "every picture that shows the place", f" Only {whole:.0%} of the outline could be compared with every picture."
@@ -500,13 +501,13 @@ def shape_comparison(args, parts):
             notes.append((f"Red circles are hints to inspect: the model's curve differs from {them} by at least {LEAST}°." + (f" Only the {MOST} clearest of {len(every)} are circled." if len(every) > MOST else "")
                           + beyond + fewer + "".join(f" {i} is dashed: {b.doubt[0].lower()}{b.doubt[1:]}" for i, b in enumerate(found, 1) if b.doubt), TROUBLE))
         elif compared:
-            notes.append(f"No curve hints flagged along the {compared:.0%} of the outline compared: the model never clearly curves {LEAST}° further either way than {them}.{fewer}")
+            notes.append(f"No curve hints flagged along the {compared:.0%} {where}: the model never clearly curves {LEAST}° further either way than {them}.{fewer}")
         if compared < 0.5:
             turned.append(f"{f'Only {compared:.0%}' if compared else 'None'} of the outline could be compared. Confirm the marks and where each outline starts and ends.")
     notes += [(text, TROUBLE) for text in turned]
     if said:
         notes.append(f"Distances are shares of {base[0]} to {base[1]} (if all drift the same way, that span is likely off). Bars show the margin for slight mark error, plus {TILT}° camera tilt on the model.")
-    circled = f"{len(found) or 'no'}{f' of {len(every)}' if len(found) < len(every) else ''} {'place' if len(found) == 1 else 'places'} circled" + (f" along the {compared:.0%} of the outline compared.{beyond}{fewer}" if marks["outline"] else ", as no outline was given.")
+    circled = f"{len(found) or 'no'}{f' of {len(every)}' if len(found) < len(every) else ''} {'place' if len(found) == 1 else 'places'} circled" + (f" along the {compared:.0%} {where}.{beyond}{fewer}" if marks["outline"] else ", as no outline was given.")
     over, chart = (over, "Laid over each other"), [(chart, "Distances")] if chart else []
     rows = [[over, *closer[:2]], [*chart, *closer[2:]]] if closer else [[over, *chart]]
     rows = [*in_rows([(p, caption) for p, _, caption in tiles], 4), *filter(None, rows)]

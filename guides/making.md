@@ -1,14 +1,14 @@
 # Make a Blockout
 
-A Blockout puts the right mass in the right place in plain clay, with accurate curves between views. Leave out ridges, eyelids, seams and small trim. Keep a form only if removing it changes how the asset reads or fits its neighbors.
+A Blockout puts the right mass in the right place in plain clay, with accurate curves between views. Leave out small ridges, eyelids, seams and trim; keep a form only if removing it changes how the asset reads or fits neighbors.
 
-Read `area.json` for Blockout validations and `guides/references.md` for your **Reference set** rules. Any 3D modeling tool works if its exports meet them. One way to start is `tools/build_clay.py`: a short list of shapes in, closed clay out.
+Read `area.json` for validations and `guides/references.md` for **Reference set** rules. Any 3D tool works if exports meet them; `tools/build_clay.py` turns a short list of shapes into closed clay.
 
 ## Before shaping
 
-1. **Set type, tags and parts in `asset.json`.** Choose the asset's type, set `tags` (one **Reference set** tag, optional **Techniques** tags such as `organic`, `hard-surface`, `cloth` or `cards`, and `multi-part` when it has parts), and list each part made or moved separately. Each part hands in its own file (`--only` in `build_clay.py`); join them with `tools/join_parts.py` into one file for the whole asset so their fit is reviewed together. A one-part asset lists no parts.
+1. **Set type, tags and parts in `asset.json`.** Choose the asset's type, set `tags` (one **Reference set** tag, optional **Techniques** tags such as `organic`, `hard-surface`, `cloth` or `cards`, and `multi-part` when it has parts), and list each part made or moved separately. Hand in each part's file (`--only` in `build_clay.py`) and join them with `tools/join_parts.py` so fit is reviewed together. Omit parts for a one-part asset.
 2. **Start in a relaxed, even pose** suited for rigging. **Pose is not shape:** when a reference photo has a different pose, compare part by part or on a posed copy; never bend the neutral model to match a photo.
-3. **Shape bare volume first**, before clothes, hair, fur or leaves. Make independent rigid accessories separate parts, and put rigid details that ride on a moving part (like a cuff on an arm) in the part they move with.
+3. **Shape bare volume first**, before clothes, hair, fur or leaves. Make independent rigid accessories separate parts; put rigid details riding on a moving part (like a cuff) in that part.
 
 ## Techniques
 
@@ -20,11 +20,11 @@ Tag every technique that fits the asset in `asset.json` (optional, as many as fi
 
 ## Shaping workflow
 
-1. **Move large masses first.** Push, add and subtract clay until primary volumes hold all around. Refine medium forms only after that; small detail cannot fix a weak base.
-2. **Cut real depth.** Shape armholes and handles as through-openings, and carve eye or joint sockets as real hollows, never shallow surface marks. After any cut, inspect surrounding thickness and silhouette.
+1. **Shape flowing primary masses first.** Push, add and subtract clay until primary volumes hold all around before medium forms. Masses flow into each other: separate shapes leave steps and ledges where the real subject has one continuous surface (cheek into muzzle, shoulder into back, ear into head); inspect turned and raised views, since a side view hides them.
+2. **Cut real depth.** Cut armholes and handles through, and carve eye or joint sockets as real hollows, never surface marks; inspect surrounding thickness and silhouette after every cut.
 3. **Keep gaps and pivots clear.** Closed clay can still fuse, like merged fingers or a curled tip touching the body. Inspect every gap, and leave moving parts room to turn around their pivot.
-4. **Fix the worst angle first.** Name where the shape drifts furthest from the reference, fix it there, then inspect that angle with its neighbors. Stop when the form holds all around.
-5. **Reshape big faults, brush local ones.** Fix wrong proportions by changing base shapes. For a local dent or flat spot (or clay you cannot reshape from shapes), use `tools/brush_clay.py` with `turnaround_sheet.py --ruler`, then inspect neighboring angles so a push does not shift the fault beside it.
+4. **Fix the worst angle first**, then inspect its neighbors until the form holds all around.
+5. **Reshape big faults, brush local ones.** Fix wrong proportions in base shapes; use `tools/brush_clay.py` with `turnaround_sheet.py --ruler` for local dents or flats, then inspect neighboring angles.
 
 ## Changing an existing asset
 
@@ -32,4 +32,4 @@ Blockout is plain closed clay: if the model already has textures, a game mesh or
 
 ## Before handoff
 
-Save working exports under `live` so they appear on the dashboard. Use `tools/` (`--help` for options) as helpful for turnarounds, overlays, relative shape comparisons (`tools/shape_comparison.py`), cross sections and surface closure; with several parts, also inspect part contacts and per-part turnaround colors. Shape glass and clear shells in opaque clay with their real thickness, hollow inside, and inspect what is inside using inner parts alone (`--only`) and cross sections (depth maps read the reference through glass and do not help there). When outlines match, `tools/depth_map.py` hints at interior volume faults, though matching clay still shows false marks; trust marks that shift or fade after an edit and inspect another angle. Numbers point where to look; fix what looks wrong to the eye, then hand in for independent review.
+While you work, list your latest exports under `live` in the step in `asset.json`, so they show on the dashboard. Before handoff, compare likeness-carrying parts (head or face first, then hands, paws and defining features) at their own size from front, side, turned and above beside the clearest reference picture; whole-asset views hide their faults. Under **Unrelated views**, trace those key parts too in `tools/shape_comparison.py`, not only the body's main outline. Use `tools/` (`--help`) for turnarounds, overlays, cross sections, surface closure, and (for several parts) contacts and per-part colors. Shape glass and clear shells in opaque clay with real thickness, hollow inside; inspect inside with `--only` and cross sections (depth maps read through glass). When outlines match, `tools/depth_map.py` hints at interior volume faults, though good clay shows false marks; trust marks that shift or fade after an edit and inspect another angle. Fix what looks wrong to the eye, then hand in for independent review.

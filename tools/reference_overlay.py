@@ -8,6 +8,9 @@ The model is moved and scaled evenly until it is as tall as the subject, or as w
 wider than tall. It is never stretched. When one part has the wrong size, that puts the others off too.
 Then line up on two spots that are right: for each, its pixel in the reference and its place on the model.
 
+With photos of different individuals, ignore the outline overlay and use the picture beside the matched
+render to compare forms and close-ups by eye.
+
 A reference on a transparent background needs no --box unless the subject is cut off. Otherwise give the
 subject's left, top, right and bottom in pixels. The box can reach past the picture when the subject
 is cut off. With two spots the box is only needed to compare width and height.
