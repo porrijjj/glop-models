@@ -12,4 +12,4 @@ In plain clay, no color, texture or shine hides the form, so light and shadow fo
 - **Soft gloss or sheen:** a slightly shiny finish adds bright highlights that make rounded clay look sharper or deeper than it really is.
 - **Faint tint or subtle paint:** a slight tint or faint brushed color can look neutral under bright light.
 
-The file summary catches paint, textures, metal, glow, transparency and mixed colors automatically, while your own eyes catch a glossy finish or a faint tint that slips through.
+The file summary catches paint, textures, metal, glow, transparency and mixed colors automatically. Because the other tool pictures always draw clay in the same matte gray, a glossy finish or a faint tint only shows in a viewer that uses the file's own finish, such as the dashboard's 3D view.
