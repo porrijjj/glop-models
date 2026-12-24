@@ -43,16 +43,20 @@
     {
       "id": "reference",
       "name": "Reference",
-      "goal": "Gather images showing the asset from enough sides to shape it, plus close views of each part that looks or moves differently. Any source works, including photos, drawings, existing models or generated images.",
-      "done": "Images show the form from well-separated sides and show every distinct part clearly enough to model from. They agree on one design, and any minor conflict says which image to follow while the remaining views still cover every requested feature. Every image records its tools and sources, and anything unseen across the images is written down as a guess.",
-      "holds": "several"
+      "goal": "Gather the reference images that govern the asset's shape, with well-separated sides and close views of distinct parts whenever available. Any source works, including photos, drawings, existing models or generated images, plus web links for mood, footage or further looking.",
+      "done": "The Reference set tag matches the saved construction images that govern the whole asset's proportions. Designed subjects commit to one design across views (with any minor conflict settled in notes while remaining views still cover every requested feature); unrelated views of a natural subject are grouped by individual of similar age and frame with leading images noted per feature; single views mark hidden sides and depth as guesses. Construction images are saved files (links are for mood, footage or further looking), user-supplied originals outrank generated or edited views, every image records its tools and sources, and anything unseen is written down as a guess.",
+      "holds": "several",
+      "links": true
     },
     {
       "id": "blockout",
       "name": "Blockout",
       "goal": "Match the silhouette and distribution of volume through the turn.",
-      "done": "Silhouette and volume distribution match the reference through the turn for every part and the whole assembly, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail.",
-      "holds": "one"
+      "done": "Silhouette and volume distribution match the reference set through the turn for every part and the whole asset, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail.",
+      "holds": "one",
+      "requires": [
+        "reference-set"
+      ]
     },
     {
       "id": "refine",
@@ -85,19 +89,102 @@
     {
       "id": "animation",
       "name": "Animation",
-      "goal": "Make required actions read in play.",
-      "done": "Timing, contacts, silhouettes and transitions hold at speed from player cameras.",
+      "goal": "Make required actions read on camera.",
+      "done": "Timing, contacts, silhouettes and transitions hold at speed from every camera that shows them, in play and in cutscenes.",
       "holds": "several"
     },
     {
       "id": "lod",
       "name": "LODs",
-      "goal": "Manage cost across viewing distances.",
+      "goal": "Manage cost across camera distances.",
       "done": "Required tiers meet budgets and preserve readability, motion and coverage through switches.",
       "holds": "several"
     }
   ],
+  "tag_groups": [
+    {
+      "id": "reference-set",
+      "name": "Reference set",
+      "about": "Pick one tag for the final construction pictures that set the whole asset's proportions; one part with better pictures does not change it, and a generated turnaround replaces the photos it came from."
+    }
+  ],
   "tags": [
+    {
+      "id": "turnaround-views",
+      "name": "Turnaround views",
+      "about": "Pictures of one design with straight front and side views, including a generated turnaround or a sheet with slight disagreements where notes say which view wins for each size, so outlines lay over each other directly. Choose Angled views when no straight front and side views exist, Unrelated views when several individuals guide proportions together, or Single view when you have only one view.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "group": "reference-set"
+    },
+    {
+      "id": "angled-views",
+      "name": "Angled views",
+      "about": "Two or more pictures of the same single subject from unplanned angles, with no straight front and side views; the pose may differ between pictures, and the camera must be worked out before comparing outlines. Choose Turnaround views once straight front and side views exist, Unrelated views when the pictures show different individuals, or Single view when you have only one view.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "group": "reference-set"
+    },
+    {
+      "id": "unrelated-views",
+      "name": "Unrelated views",
+      "about": "Two or more pictures of different individuals of the same animal, plant or natural form guiding proportions together, where no single outline matches, so you compare relative proportions and curves and note which picture leads for each feature. Choose Turnaround views or Angled views when every picture shows one subject, or Single view when you have only one. Clearly different designs still need one chosen design (with the rest marked Vibe), and an invented creature needs a design picture first.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "group": "reference-set"
+    },
+    {
+      "id": "single-view",
+      "name": "Single view",
+      "about": "Only one view of the subject, so that view is compared directly while depth and hidden sides are recorded as guesses. Choose Turnaround views, Angled views or Unrelated views whenever two or more views set the whole asset's proportions.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "group": "reference-set"
+    },
+    {
+      "id": "organic",
+      "name": "Organic",
+      "about": "Rounded, living or soft forms shaped by volume and continuous curves, compared through named landmarks and profile lines (such as people, animals, trunks or cushions).",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ]
+    },
+    {
+      "id": "hard-surface",
+      "name": "Hard surface",
+      "about": "Rigid forms built around exact sizes, flat planes, crisp edges and parts that fit or move against each other with clean clearances (such as machines, props or buildings).",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ]
+    },
+    {
+      "id": "cloth",
+      "name": "Cloth",
+      "about": "Thin closed sheets that drape, hang or fold over a surface underneath, requiring even wall thickness and clearance so nothing pokes through.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ]
+    },
+    {
+      "id": "cards",
+      "name": "Cards",
+      "about": "Hair, fur or leaves that will become flat cards in the game mesh, so Blockout shapes the bare form first and then the solid outer volume the cards must fill. Hair or leaves that stay solid shapes, such as sculpted clumps or a stylized hairdo, do not need this tag.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ]
+    },
     {
       "id": "multi-part",
       "name": "Multi-part",
@@ -112,7 +199,7 @@
     {
       "id": "references-agree",
       "name": "References fit and agree",
-      "proves": "The reviewer confirms the reference images make sense for the subject and agree across views in proportion and joins, leaving a complete set after any noted overrides. When any image is generated or edited, the reviewer traces one-sided features by the subject's own left and right across views, and compares generated images of a real subject against real photos.",
+      "proves": "The reviewer confirms the reference set matches the construction images and fits the subject: one design or subject agrees across views in proportions and joins after any noted overrides, unrelated views of a natural subject come from comparable individuals with leading images noted per feature, and single views record depth and hidden sides as guesses. Any generated or edited view is compared against user-supplied originals (which always win), traced for one-sided features by the subject's own left and right, and compared against real photos for real subjects.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -144,7 +231,7 @@
     {
       "id": "looks-like-reference",
       "name": "Looks like the reference",
-      "proves": "The reviewer confirms the outline and proportions look like the reference across every main view.",
+      "proves": "The reviewer confirms the model matches its reference set in proportions, landmarks and curves: directly across matching views for turnaround or angled references, within shared relative proportions and curves for unrelated natural views, or matching the given view with believable depth and hidden sides for a single view.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -396,6 +483,11 @@
       ],
       "stages": [
         "blockout"
+      ],
+      "tags": [
+        "turnaround-views",
+        "angled-views",
+        "single-view"
       ],
       "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png",
       "files": [
