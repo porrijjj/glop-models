@@ -161,15 +161,31 @@ def close_ups(pair, found, whole):
     amount, here, there, _, rim = found
     middle, way = (here + there) / 2, unit(there - here)
     tall = np.clip(10 * abs(amount), whole / 40, max(whole / 8, 3 * abs(amount)))
+    # The cut is as close as the gap or overlap needs. The clay also has room for all of the smaller part, up to a third of the model.
+    # Where one part hides the other, it steps back until both show, or until all of both fits.
+    small, large = sorted(2.2 * np.linalg.norm(p.points[p.faces].reshape(-1, 3) - middle, axis=1).max() for p in pair)
+    wide = max(3 * tall, min(small, whole / 3))
 
-    def shown(view):
+    def both_shown(view):
+        """How much of the part that shows least is in sight, where 1 is enough."""
+        size = (48, 48)
+        one, two = (closeness([p], Camera(*view, tuple(middle), wide), size, (0, 0, *size), size) for p in pair)
+        # Enough is a twentieth of the picture, or all of a part that is smaller than that.
+        return min(1, *((a > b).sum() / np.clip(np.isfinite(a).sum(), 1, a.size / 20) for a, b in ((one, two), (two, one))))
+
+    def spot_shown(view):
+        """How much of the spot is in sight, best seen from the side."""
         camera, size = Camera(*view, tuple(middle), 3 * tall), (96, 96)
         spots = camera.project(rim, size)
         spots = spots[((spots[:, :2] >= 0) & (spots[:, :2] < 96)).all(1)]
         near = closeness(pair, camera, size, (0, 0, *size), size)
         seen = spots[:, 2] * 96 / camera.height > near[spots[:, 1].astype(int), spots[:, 0].astype(int)] - 1.5
         return seen.sum() / len(rim) - 0.3 * abs(way @ camera.axes()[:, 2])
-    camera = Camera(*max(VIEWS, key=shown), tuple(middle), 3 * tall)
+
+    while max(both := [both_shown(view) for view in VIEWS]) < 0.5 and wide < large:
+        wide = min(1.5 * wide, large)
+    best = max(range(len(VIEWS)), key=lambda n: spot_shown(VIEWS[n]) + 0.3 * both[n])
+    camera = Camera(*VIEWS[best], tuple(middle), wide)
     tile = on_paper(draw(pair, camera, (SIZE, SIZE), paint=COLORS))
     mark(tile, camera.project(np.stack([here, there]), tile.size))
     across = np.cross(way, (0, 1, 0)) if np.hypot(way[0], way[2]) > 0.1 else np.array([0, 0, 1])
