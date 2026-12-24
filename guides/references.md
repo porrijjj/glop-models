@@ -13,9 +13,11 @@ Read `area.json` for Reference validations. Any source works: photos, drawings, 
 3. **Commit to one design.** When images conflict, record which to follow. Front views usually set width, side views set depth, and angles between them show how planes meet.
 4. **Track true sources.** Crops, mirrors and panels cut from one turnaround sheet count as one source.
 5. **Mark unknowns.** Record any surface or join hidden from every image as a guess so the reviewer knows it is inferred.
-6. **Hand in `notes.md`.** Put each image's use, source and whether it was generated, plus conflicts and guesses, in one `notes.md` beside the images.
+6. **Hand in file info and `notes.md`.** Record what made each image (`tools`) and any outside material in it (`sources`) in `asset.json`. Put each image's use, conflicts and guesses in one `notes.md` beside the images.
 
-## Using generated turns
+## Generating images
+
+Check whether your own tools can make images under the plan you already run on, and use them if they can. Otherwise gather photos, drawings or existing models, or draw the views in code, unless the user picks another generator.
 
 - Request all needed angles in the first prompt so views stay consistent.
 - When editing an image, attach it directly and describe only the single change wanted in one or two sentences.
@@ -29,7 +31,7 @@ A review must be independent: the reviewer neither gathered nor edited the image
 - Do the pictures make sense for the subject and agree across views?
 - Is every distinct part shown clearly enough to model from?
 - Inspect every join, opening and fitting up close: can a maker tell what connects to what, and how?
-- Does every picture list its source and say whether it was generated, with conflicts and guesses written down?
+- Does `asset.json` list `tools` and `sources` for every picture, with each picture's use, conflicts and guesses written down in `notes.md`?
 - If `notes.md` contradicts a picture, treat it as a fault, never as a guess; a guess covers only what no picture shows.
 - For generated or edited pictures, trace off-center or one-sided features across views, and compare real subjects against real photos.
 
