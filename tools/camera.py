@@ -116,8 +116,7 @@ def seen_at(parts, camera, size, pixels):
 
 def aimed(camera, at):
     """The camera's right, up and toward, once it is turned to have this place in the middle. In perspective a place off to the side is seen from another side."""
-    toward = camera.axes()[:, 2] * (camera.height / 2 / np.tan(np.radians(camera.fov) / 2) if camera.fov else 1e9) + camera.center - at
-    toward /= np.linalg.norm(toward)
+    toward = camera.toward(at)
     up = np.cross(toward, camera.axes()[:, 0])
     return np.column_stack([np.cross(up, toward), up, toward]) / (np.linalg.norm(up), np.linalg.norm(up), 1)
 

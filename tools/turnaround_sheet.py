@@ -7,13 +7,15 @@ python turnaround_sheet.py ROUND-3.glb --earlier ROUND-1.glb --earlier ROUND-2.g
 Yaw 0 is the front and 90 is the model's own left side. Elevation 90 looks straight down.
 With --earlier, every view draws all versions side by side from the same camera at one scale, oldest first and the current
 one last. Give --earlier once per version; several files after one --earlier are parts of that single version.
-When --angle is combined with --around or --earlier, only the named angles are drawn, at double size.
+When --angle is combined with --around or --earlier, only the named angles are drawn, at double size. With --around, each
+angle is drawn twice, first lit from the left and then lit from the right, because one light can hide a form or make it look
+the wrong way round; a form that shows under only one light is still there.
 """
 from pathlib import Path
 
 from cross_sections import colors
 from model import Unreadable, read
-from picture import Camera, angle, close, close_up, command, draw, frame, in_rows, legend, length, on_paper, page, ruler, run, solid
+from picture import LIGHT, OTHER_LIGHT, Camera, angle, close, close_up, command, draw_all, frame, in_rows, legend, length, on_paper, page, ruler, run, solid
 
 LEVEL = [(yaw, 0) for yaw in range(0, 360, 45)]
 RAISED = [(yaw, 30) for yaw in range(45, 360, 90)]
@@ -63,15 +65,18 @@ def turnaround_sheet(args, parts):
         groups = list(dict.fromkeys(p.group for p in parts))
         shown = dict(zip(groups, colors(len(groups))))
         paint = [[shown[p.group] for p in version] for version in versions]
-    drawn = {(v, n): draw(version, c, size, paint=tint) for v, c in zip(views, cameras) for n, version, tint in zip(names, versions, paint)}
-    tiles = [(ruler(on_paper(drawn[v, n]), c) if args.ruler else on_paper(drawn[v, n]), f"{n}  {c.label}".strip()) for v, c in zip(views, cameras) for n in names]
+    looks = [(LIGHT, None), (OTHER_LIGHT, None)][:2 if large and args.around else 1]
+    jobs = {(v, n): (version, c, size, looks, None, tint) for v, c in zip(views, cameras) for n, version, tint in zip(names, versions, paint)}
+    drawn = dict(zip(jobs, draw_all(jobs.values())))
+    tiles = [(ruler(on_paper(drawn[v, n][i]), c) if args.ruler else on_paper(drawn[v, n][i]), f"{n}  {c.label}{', lit from the right' * i}".strip())
+             for v, c in zip(views, cameras) for i in range(len(looks)) for n in names]
     if args.earlier:
         rows = in_rows(tiles, len(names) * (1 if large else max(1, 8 // len(names))))
     elif large:
         rows = in_rows(tiles, 2)
     else:
         half = size[0] // 2 - 7, round(size[1] * (size[0] // 2 - 7) / size[0])
-        outlines = [(solid(drawn[v, ""]).resize(half), angle(*v)) for v in OUTLINES]
+        outlines = [(solid(drawn[v, ""][0]).resize(half), angle(*v)) for v in OUTLINES]
         rows = [*in_rows(tiles[:len(more)], 4), *in_rows(tiles[len(more):], 4), outlines]
     if args.colors:
         rows.insert(0, [(legend([name for _, name in groups], shown.values()), "Colors")])
@@ -86,7 +91,7 @@ if __name__ == "__main__":
     ap.add_argument("--earlier", type=Path, nargs="+", action="append", default=[], metavar="MODEL.glb",
                     help="one earlier version, drawn beside the current one in the same frame (repeat --earlier once per version, oldest first; several files after one --earlier are parts of that one version, not separate versions)")
     ap.add_argument("--angle", type=float, nargs=2, action="append", default=[], metavar=("YAW", "ELEVATION"),
-                    help="add a custom view at the top (repeat for several views); with --around or --earlier, draw only the named views at double size")
+                    help="add a custom view at the top (repeat for several views); with --around or --earlier, draw only the named views at double size (with --around, each view is drawn lit from the left and from the right)")
     ap.add_argument("--colors", action="store_true", help="give each part its own color, so you can see what pokes through what. With several files, each file is one part")
     close_up(ap)
     run(turnaround_sheet, ap)

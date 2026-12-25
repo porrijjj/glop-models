@@ -9,12 +9,12 @@ SKEW = np.linalg.qr([[0.71, 0.33, 0.19], [-0.24, 0.83, 0.41], [0.13, -0.47, 0.92
 
 
 def surface(part):
-    """Trouble spots on one part as {what: points in space, or both ends of each edge or line}, and how many shapes it has."""
+    """Trouble spots on one part as {what: points in space, or both ends of each edge or line}, and which shape each whole face belongs to."""
     points, faces = part.welded
     unit = facing(points, faces)
     size = np.linalg.norm(unit, axis=1)
     if not size.any():
-        return {"zero-area face": part.points[part.faces].mean(1)}, 0
+        return {"zero-area face": part.points[part.faces].mean(1)}, np.zeros(len(faces), int)
     unit /= np.maximum(size, 1e-300)[:, None]
     exact = EXACT * np.abs(points).max()
 
@@ -57,7 +57,7 @@ def surface(part):
     return {"open edge": ends[count == 1], "edge shared by 3+ faces": ends[uneven & (count > 2)],
             "flipped-face edge": ends[uneven & (count == 2)], "folded edge": ends[edge[pairs[folded, 0]]],
             "pair of crossing faces": places[own & (i < j)],
-            "inside-out shape": np.array([points[faces[shape == s]].mean((0, 1)) for s in inside_out]).reshape(-1, 3)}, len(np.unique(shape))
+            "inside-out shape": np.array([points[faces[shape == s]].mean((0, 1)) for s in inside_out]).reshape(-1, 3)}, shape
 
 
 def around(sides, ends, edge, unit, forward):

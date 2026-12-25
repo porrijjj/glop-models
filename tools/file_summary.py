@@ -105,10 +105,10 @@ def file_summary(args, parts):
     for p in sorted(parts, key=lambda p: groups.index(p.group)):
         if p.group in headed and p is first[p.group]:
             about.append(f"{p.group[1]}:")
-        found, shapes = surface(p)
+        found, shape = surface(p)
         found = {k: v for k, v in {**found, MISFIT: misfits(p)}.items() if len(v)}
         spots += faults(found, np.ptp([low, high], 0).max() / 50) if found else []
-        text = f"{'- ' * (p.group in headed)}{p.name}: {len(p.faces):,} triangles, {many(shapes, 'shape')}. "
+        text = f"{'- ' * (p.group in headed)}{p.name}: {len(p.faces):,} triangles, {many(len(np.unique(shape)), 'shape')}. "
         digits = max(0, 3 - int(np.floor(np.log10(max(np.ptp(bounds([p]), 0).max(), 1e-9)))))  # to a thousandth of its size or finer
         wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.{digits}f}' for x in v[0].reshape(-1, 3).mean(0))}" for k, v in found.items()]
         about.append((text + ", ".join(wrong) + ".", TROUBLE) if wrong else text + "Closed.")

@@ -1,22 +1,32 @@
-Think of holding a magnifying glass up to the tightest spot where two parts meet, then cutting that spot open so nothing hides inside. Pairs closest to just touching appear first, because a hair's gap or a hair's overlap is where mistakes hide.
+Think of holding a magnifying glass up to the tightest spot where two parts meet, then cutting that spot open so nothing hides inside. The spots most worth a look come first, so start with page one.
 
-![Each pair shows the blue body and orange scarf up close and cut open, with red rings marking the narrowest gap or deepest overlap.](contacts-penguin.png)
+![Each pair shows the blue body and orange scarf up close and cut open, with red rings marking the narrowest gap or deepest overlap. The short tail touches nothing, so it comes first.](contacts-penguin.png)
 
 ## Reading each pair on the page
 
 - **Two views per pair:** every contact shows the two parts isolated up close, then sliced straight down on a uniform square grid.
 - **Colors and overlap:** the first named part is blue, the second is orange, and dark shading marks where clay overlaps.
-- **Red rings:** circle the narrowest gap or deepest overlap so your eye lands right on the tightest spot.
-- **Up to eight pairs per page:** the picture shows eight pairs at a time to keep every close-up readable, while the full list prints every pair.
+- **Red rings:** circle the narrowest gap, deepest overlap or open end so your eye lands right on the tightest spot.
+- **Up to eight spots per page:** a short summary at the top replaces a long list, showing how many pairs are close and which parts meet most. You can view later pages for the rest, or focus on specific parts to see only their pairs.
 
 ![The turnaround sheet's per-part color view makes spots where the body pokes through the scarf stand out at a glance.](contacts-colors.png)
 
+## What comes first
+
+1. **Open ends that stop short:** a flat cut end (such as the root of a hair lock, the end of a strap, or the cut end of a scarf's tail) is usually buried inside another part, pressed flat against it, or hanging free. When one stops just short of another part with a gap you can see into, it appears first, and a red line at the top says how many were found.
+2. **Parts touching nothing:** a floating part, like a short scarf tail sitting off the back, is named at the top and shown beside its nearest neighbor. Moving parts with intentional room around them appear here too, which can be right.
+3. **The closest contact for every two parts:** each pair of parts appears once where they are closest to just touching, because a tiny gap or shallow overlap is where mistakes hide.
+4. **All remaining pairs:** shown after that, closest to touching first.
+
 ## Good for hidden gaps and subtle collisions
 
-Outside views easily hide a tiny floating gap behind a collar or two parts quietly sinking into each other. Part contacts finds hidden gaps and overlaps that no outside angle shows, and places the closest calls at the top of the sheet.
+Outside views easily hide a tiny floating gap behind a collar or two parts quietly sinking into each other. Part contacts finds hidden gaps and overlaps that no outside angle shows.
+
+To inspect separate layers inside one part, such as two wraps of a scarf, run the tool on that part alone. Its shapes are then compared with each other, and shapes without names of their own get numbers, largest first.
 
 ## What part contacts cannot decide for you
 
-- **Measurements only:** the tool gives distances and overlap depths, while the reviewer decides against the reference whether two parts should touch, overlap or leave air between them.
+- **Numbers only:** the tool reports distances and overlap depths, while the reviewer decides against the reference whether two parts should touch, overlap or leave air between them.
 - **One spot per pair:** the tool shows only one spot for each pair: the deepest overlap if they overlap anywhere, or the narrowest gap if they do not. A collar pushed sideways can sink in on one side and float loose on the other, and only the sunken side appears.
+- **Not every loose end is found:** seeing no open ends on page one does not mean all contacts are right. A rounded tip that stops short, cloth standing off the body all around, or clay poking through cloth will not appear first. Inspect the clay from all sides, and use the turnaround sheet's per-part color view to spot clay poking through.
 - **Broken parts stay unmeasured:** if a part has an open or broken surface, the page names it in red and skips measuring it until the surface is sealed.

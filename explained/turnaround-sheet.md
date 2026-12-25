@@ -13,6 +13,14 @@ Reading a turnaround sheet is like walking in a full circle around a statue with
 
 ![A close-up turnaround view highlights a flipped cheek patch and the inside of an open belly hole in bright red.](turnaround-flipped-closeup.png)
 
+## Shaded hollows and two lights on close-ups
+
+Every clay render automatically darkens places where nearby clay closes a surface in. Hollows like a nostril read as deep openings, and a part standing just off the body reads as separate, while flat and bulging clay keeps its normal tone. Very wide hollows stay light in the middle, and sheets made before this shading was added will not match new ones tone for tone.
+
+When you zoom in on a close-up region at chosen angles, each angle is drawn twice: once lit from the left and once lit from the right. A single light can hide a bump or make a shallow dip look the wrong way round. Seeing both lights shows the true shape, and a form that appears under only one light is still really there.
+
+![Lit from the left, the groove around the face looks like a raised rim; lit from the right, it shows as the groove it is.](turnaround-two-lights.png)
+
 ## Good for volume, symmetry, close spots and rounds
 
 Because every frame shares one scale, lopsided flippers, a sunken back or a flipped surface jump out right away. The sheet can also zoom in on one small region, like a scarf knot or flipper gap, to inspect tight forms from every side.

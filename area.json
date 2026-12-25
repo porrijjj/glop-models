@@ -451,7 +451,7 @@
     {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
-      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath, flipped faces in red, optional per-part colors, and optional side-by-side comparisons against earlier rounds or an original model in one shared frame. Use it to inspect overall volume, symmetry, detail spots, face direction, poke-throughs, and before-and-after changes across revisions.",
+      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale (with shaded hollows and large close-ups lit from both the left and the right), with silhouettes beneath, flipped faces in red, optional per-part colors, and optional side-by-side comparisons against earlier rounds or an original model in one shared frame. Use it to inspect overall volume, symmetry, detail spots, face direction, poke-throughs, and before-and-after changes across revisions.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -473,6 +473,10 @@
         {
           "path": "explained/turnaround-flipped-closeup.png",
           "name": "Flipped faces in red"
+        },
+        {
+          "path": "explained/turnaround-two-lights.png",
+          "name": "Close-up lit from left and right"
         }
       ]
     },
@@ -501,6 +505,34 @@
         {
           "path": "explained/overlay-two-spots.png",
           "name": "Whole fit vs two spots"
+        }
+      ]
+    },
+    {
+      "id": "picture-on-clay",
+      "name": "Picture on clay",
+      "use": "Lays one or more reference pictures onto the clay from their own cameras (using the same marks file or manual camera as Reference overlay) and turns the clay, showing bare clay beside the colored clay at every angle; only clay the picture can see gets color. Use it only after inspecting bare clay, to separate missing color from wrong shape when gray clay makes a face or form feel off; it never confirms a shape, because a picture's shadows and lines can hide wrong clay. Choose Reference overlay to compare outlines and inner lines, or Depth map to look for interior volume faults.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "stages": [
+        "blockout"
+      ],
+      "script": "tools/picture_on_clay.py",
+      "args": "MODEL.glb --marks marks.json --out picture-on-clay.png",
+      "files": [
+        {
+          "path": "explained/picture-on-clay.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/worn-penguin.png",
+          "name": "Bare clay and clay with the picture"
+        },
+        {
+          "path": "explained/worn-hides-fault.png",
+          "name": "Picture hiding a sunken belly"
         }
       ]
     },
@@ -631,7 +663,7 @@
     {
       "id": "part-contacts",
       "name": "Part contacts",
-      "use": "Finds pairs of parts that overlap, touch or almost touch, measures the deepest overlap or narrowest gap for each pair, and shows that spot up close and sliced open. Use it to compare contacts and gaps against the reference; it only measures, leaving the verdict to the reviewer.",
+      "use": "Finds pairs of parts that overlap, touch or almost touch, and shows the spots most worth a look first, up close and sliced open: flat open ends stopping just short of another part, then parts touching nothing, then the closest contact for each pair of parts. Use it to compare contacts and gaps against the reference (or pass one part alone to inspect separate shapes inside it); it only measures, leaving the verdict to the reviewer. For clay poking through cloth or cloth standing off all around, inspect Turnaround sheet with per-part colors and Cross sections.",
       "types": [
         "static-mesh",
         "skeletal-mesh"

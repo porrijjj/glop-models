@@ -6,23 +6,28 @@ Elevation is how far the camera is raised: 90 looks straight down.
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass
 from functools import lru_cache
-from itertools import pairwise
+from itertools import pairwise, product
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 from PIL.PngImagePlugin import PngInfo
 
-from model import Unreadable, bounds, read, spread
+from model import Unreadable, bounds, facing, read, spread, unit
 
 PAPER, INK, QUIET, TROUBLE = "#f5f5f3", "#1f2428", "#6b7278", "#d92d20"
 CLAY = np.array([186, 180, 172.0])
-LIGHT = np.array([-0.45, 0.6, 0.66])
+LIGHT, OTHER_LIGHT = np.array([(-0.45, 0.6, 0.66), (0.45, 0.6, 0.66)])  # over the viewer's left shoulder, and over the right one
 SMOOTH = 2          # drawn this many times larger, then shrunk
-AT_ONCE = 2_000_000  # pixels worked on together, to limit memory
+AT_ONCE = 250_000  # pixels worked on together, to limit memory
+REACH = 0.1          # how far around a place other clay can darken it, as a share of the picture's longer side
+WAYS, STEPS = 6, 6   # how many ways each pixel looks for that clay, and how often along each
+# The pixels of a 4 by 4 block in an order that keeps numbers close to each other apart
+ORDER = sorted(product(range(4), repeat=2), key=lambda p: (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)[p[0] * 4 + p[1]])
 # For letters the built-in font lacks. Each is looked for by name where the system keeps its fonts.
 FONTS = ["segoeui.ttf", "YuGothM.ttc", "malgun.ttf", "msyh.ttc", "Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "seguiemj.ttf",
          "Arial Unicode.ttf", "NotoSansCJK-Regular.ttc", "DejaVuSans.ttf"]
@@ -45,22 +50,29 @@ class Camera:
         right, up = np.array([Y, 0, -y]), np.array([-y * e, E, -Y * e])
         return np.array([right * R + up * r, up * R - right * r, [y * E, e, Y * E]]).T
 
+    @property
+    def away(self):
+        """Meters from the point in the middle to the camera. Without perspective, so far that every line to it runs the same way."""
+        return self.height / 2 / np.tan(np.radians(self.fov) / 2) if self.fov else 1e9
+
+    def toward(self, places):
+        """From these places to the camera, one meter long."""
+        return unit(self.axes()[:, 2] * self.away + self.center - places)
+
     def project(self, points, size):
         """Pixels across, pixels down, and closeness, which is larger for nearer points."""
         q = (points - np.asarray(self.center)) @ self.axes()
         near = np.ones(len(q))
         if self.fov:
-            away = self.height / 2 / np.tan(np.radians(self.fov) / 2)
-            if q[:, 2].max() > 0.98 * away:
+            if q[:, 2].max() > 0.98 * self.away:
                 raise Unreadable("The camera is inside the model. Use a smaller field of view.")
-            near = 1 / (1 - q[:, 2] / away)
+            near = 1 / (1 - q[:, 2] / self.away)
         k = size[1] / self.height
         return np.column_stack([size[0] / 2 + q[:, 0] * near * k, size[1] / 2 - q[:, 1] * near * k, near if self.fov else q[:, 2]])
 
     def place(self, pixel, closeness, size):
         """The place that `project` puts there."""
-        away = self.height / 2 / np.tan(np.radians(self.fov) / 2) if self.fov else 1
-        near, deep = (closeness, away * (1 - 1 / closeness)) if self.fov else (1, closeness)
+        near, deep = (closeness, self.away * (1 - 1 / closeness)) if self.fov else (1, closeness)
         across, up = (np.asarray(pixel) - np.divide(size, 2)) * (1, -1) * self.height / size[1] / near
         return self.center + self.axes() @ [across, up, deep]
 
@@ -85,25 +97,27 @@ def twice_area(a, b, c):
     return (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
 
 
-def fragments(xy, faces, size):
-    """Yield the pixels each face covers, in batches: face row, pixel, and the weight of each corner.
+def fragments(xyz, faces, size, back):
+    """Yield the pixels each face covers, in batches: face row, pixel, and how close the face is there. Faces seen from behind are put `back` a little.
 
     Works along each face's own rows, so a long thin face costs no more than the pixels it fills.
     """
-    corners = xy[faces]
+    # Most faces of fine clay lie outside the picture, or between two rows or columns of pixels, and cover none.
+    use = np.ones(len(faces), bool)
+    for line in np.ceil(np.clip(xyz[:, :2].T - 0.5, -1, np.reshape(size, (2, 1)))).astype("i4"):
+        a, b, c = line[faces.T]
+        use &= (a != b) | (b != c)
+    use = np.flatnonzero(use)
+    corners = xyz[faces[use]]
     double = twice_area(*corners.transpose(1, 0, 2))
     first = np.maximum(np.ceil(corners[..., 1].min(1) - 0.5), 0).astype(int)
     last = np.minimum(np.floor(corners[..., 1].max(1) - 0.5), size[1] - 1).astype(int)
-    tall = np.where(double != 0, np.maximum(last - first + 1, 0), 0)
-    f, y = spread(tall)
+    f, y = spread(np.where(double != 0, np.maximum(last - first + 1, 0), 0))
     y += first[f]
-    # Each corner's weight changes evenly along a row: slope * x + start. A pixel is inside where all three are positive.
+    slope, start = weights(corners, double, f, y)
     # Rounding could leave a pixel right between two faces out of both, so each reaches a billionth of a pixel past its sides.
     b, c = corners[:, [1, 2, 0]], corners[:, [2, 0, 1]]
-    slope = ((b - c)[..., 1] / np.where(double, double, 1)[:, None])[f]
-    across = ((c - b)[..., 0] / np.where(double, double, 1)[:, None])[f]
-    start = across * (y[:, None] + 0.5 - b[f, :, 1]) - slope * b[f, :, 0]
-    hair = 1e-9 * (np.abs(slope) + np.abs(across))
+    hair = 1e-9 * ((np.abs(b - c)[..., 0] + np.abs(b - c)[..., 1]) / np.where(double, np.abs(double), 1)[:, None])[f]
     with np.errstate(divide="ignore", invalid="ignore"):
         edge = -(start + hair) / slope
     low = np.where(slope > 0, edge, np.where((slope == 0) & (start < -hair), np.inf, -np.inf)).max(1)
@@ -111,11 +125,45 @@ def fragments(xy, faces, size):
     left = np.ceil(np.clip(low, 0, size[0] + 1) - 0.5).astype(int)
     right = np.floor(np.clip(high, -1, size[0]) - 0.5).astype(int)
     wide = np.maximum(right - left + 1, 0)
+    slope, start = (np.einsum("ij,ij->i", v, corners[f, :, 2]) for v in (slope, start))
+    start -= behind(corners, xyz)[f] * back
     for some in np.split(np.arange(len(f)), np.flatnonzero(np.diff(np.cumsum(wide) // AT_ONCE)) + 1):
         i, x = spread(wide[some])
         i = some[i]
         x += left[i]
-        yield f[i], y[i] * size[0] + x, slope[i] * (x[:, None] + 0.5) + start[i]
+        yield use[f[i]], y[i] * size[0] + x, slope[i] * (x + 0.5) + start[i]
+
+
+def weights(corners, double, f, y):
+    """The weight of each corner changes evenly along a row of pixels: slope * x + start. A pixel is inside where all three are positive."""
+    b, c = corners[:, [1, 2, 0]], corners[:, [2, 0, 1]]
+    slope = ((b - c)[..., 1] / np.where(double, double, 1)[:, None])[f]
+    across = ((c - b)[..., 0] / np.where(double, double, 1)[:, None])[f]
+    return slope, across * (y[:, None] + 0.5 - b[f, :, 1]) - slope * b[f, :, 0]
+
+
+def seen(parts, camera, size, corner, zoom, shape):
+    """What the camera sees at every pixel of an area `zoom` times larger that starts at `corner`: how close it is, -inf where there is nothing, and
+    the number of the face, counted through all parts. Also gives where the points of every part fall."""
+    near, face, before, spots = np.full(shape[0] * shape[1], -np.inf), np.zeros(shape[0] * shape[1], int), 0, []
+    for part in parts:
+        xyz = camera.project(part.points, size)
+        xyz[:, :2] = (xyz[:, :2] - corner) * zoom
+        spots.append(xyz)
+        # Along an outline the face turned away is as near as the one in front, which must win.
+        for f, pixel, depth in fragments(xyz, part.faces, shape, 1e-6 * camera.height):
+            top = depth >= near[pixel]
+            f, pixel, depth = f[top], pixel[top], depth[top]
+            np.maximum.at(near, pixel, depth)
+            top = depth == near[pixel]
+            face[pixel[top]] = before + f[top]
+        before += len(part.faces)
+    return near, face, spots
+
+
+def behind(corners, xyz):
+    """Which of these faces are seen from behind. Rounding alone can turn a face that is exactly edge-on."""
+    return twice_area(*corners.transpose(1, 0, 2)) > 1e-14 * np.abs(xyz[:, :2]).max() ** 2
 
 
 def draw(parts, camera, size, crop=None, paint=None):
@@ -124,31 +172,120 @@ def draw(parts, camera, size, crop=None, paint=None):
     `size` is the whole picture. `crop` draws a piece of it larger: where the piece starts in the whole picture (left and top),
     how many times larger, and the width and height of the finished picture, after zooming. `paint` has a color for every part.
     """
+    return draw_each(parts, camera, size, [(LIGHT, None)], crop, paint)[0]
+
+
+def draw_each(parts, camera, size, looks, crop=None, paint=None):
+    """The same picture in several looks: a light, and nothing or a `wear` that lays other colors over the clay. From places on the clay and the
+    way it faces there, `wear` gives a color for each and how much of it shows."""
     left, top, zoom, w, h = crop or (0, 0, 1, *size)
     shows = [(*view, [p.name for p in parts]) for view in shown((round(w), round(h)), (left, top, zoom), astuple(camera), size)]
     w, h, zoom = round(w * SMOOTH), round(h * SMOOTH), zoom * SMOOTH
-    axes = camera.axes()
-    nearest, color = np.full(w * h, -np.inf), np.zeros((w * h, 4))
+    near, face, spots = seen(parts, camera, size, (left, top), zoom, (w, h))
+    hit, axes, before = np.flatnonzero(near > -np.inf), camera.axes(), 0
+    (row, column), face = np.divmod(hit, w), face[hit]
+    normal, flat, places, tint = np.ones((4, len(hit), 3))
+    back = np.zeros(len(hit), bool)
     for number, part in enumerate(parts):
-        tint = np.divide(ImageColor.getrgb(paint[number]), CLAY) if paint else 1
-        xyz = camera.project(part.points, size)
-        xyz[:, :2] = (xyz[:, :2] - [left, top]) * zoom
-        a, b, c = xyz[part.faces][:, :, :2].transpose(1, 0, 2)
-        behind = twice_area(a, b, c) > 1e-14 * np.abs(xyz[:, :2]).max() ** 2  # rounding alone can turn a face that is exactly edge-on
-        for f, pixel, weight in fragments(xyz[:, :2], part.faces, (w, h)):
-            # Along an outline the face turned away is as near as the one in front, which must win.
-            depth = (weight * xyz[part.faces[f], 2]).sum(1) - behind[f] * 1e-6 * camera.height
-            np.maximum.at(nearest, pixel, depth)
-            seen = depth == nearest[pixel]
-            f, pixel, weight = f[seen], pixel[seen], weight[seen]
-            n = np.einsum("ij,ijk->ik", weight, part.shading[f]) @ axes
-            n /= np.maximum(np.linalg.norm(n, axis=1), 1e-30)[:, None]
-            color[pixel, :3] = np.where(behind[f][:, None], (217, 45, 32), np.minimum(shade(n) * tint, 255))
-            color[pixel, 3] = 255
-    picture = Image.fromarray(color.reshape(h, w, 4).round().astype("u1"), "RGBA")
-    picture = picture.resize((round(w / SMOOTH), round(h / SMOOTH)), Image.Resampling.BOX)
-    picture.info["views"] = shows
-    return picture
+        mine = np.flatnonzero((face >= before) & (face < before + len(part.faces)))
+        rows = face[mine] - before
+        corners = spots[number][part.faces[rows]]
+        double, longest = twice_area(*corners.transpose(1, 0, 2)), np.hypot(*(corners - corners[:, [1, 2, 0]])[..., :2].transpose(2, 0, 1)).max(1)
+        slope, start = weights(corners, double, slice(None), row[mine])
+        weight = slope * (column[mine] + 0.5)[:, None] + start
+        back[mine] = behind(corners, spots[number])
+        normal[mine] = unit(np.einsum("ij,ijk->ik", weight, part.shading[rows]))
+        # A sliver thinner than a pixel can face anywhere without a bump to see, so it counts as facing the way it is shaded.
+        sliver = np.abs(double) < SMOOTH * longest
+        flat[mine] = np.where(sliver[:, None], normal[mine], unit(facing(part.points, part.faces[rows])))
+        if any(wear for _, wear in looks):
+            places[mine] = np.einsum("ij,ijk->ik", weight, part.points[part.faces[rows]])
+        if paint:
+            tint[mine] = np.divide(ImageColor.getrgb(paint[number]), CLAY)
+        before += len(part.faces)
+    depth = (np.log(near[hit]) if camera.fov else near[hit]) * pixels_deep(camera, size, zoom / SMOOTH)
+    light_in = (1 - covered_at(row, column, depth, flat @ axes, (h, w))[:, None]) ** 2
+    pictures = []
+    for light, wear in looks:
+        over, much = wear(places, normal) if wear else (0, 0)
+        color = np.zeros((w * h, 4))
+        color[hit, :3] = np.where(back[:, None], (217, 45, 32), np.minimum(shade(normal @ axes, light) * tint, 255) * light_in * (1 - much) + over * much)
+        color[hit, 3] = 255
+        picture = Image.fromarray(color.reshape(h, w, 4).round().astype("u1"), "RGBA")
+        pictures.append(picture.resize((round(w / SMOOTH), round(h / SMOOTH)), Image.Resampling.BOX))
+        pictures[-1].info["views"] = shows
+    return pictures
+
+
+def draw_all(jobs):
+    """`draw_each` with each of these lists of options, a few at a time so the computer stays usable."""
+    with ThreadPoolExecutor(4) as pool:
+        return list(pool.map(lambda job: draw_each(*job), jobs))
+
+
+def covered_at(row, column, depth, flat, shape):
+    """How much the clay around them covers these pixels. It is worked out for one of the pixels that are shrunk into one. Beside an edge, the others
+    take it from the neighbor that lies about as deep and faces about the same way, so from the same form."""
+    one = (row % SMOOTH == 0) & (column % SMOOTH == 0)
+    low, high = np.divide((row, column), SMOOTH).astype(int), np.ceil(np.divide((row, column), SMOOTH)).astype(int)
+    small = [-(-n // SMOOTH) for n in shape]
+    deep, faces = np.full(small, -np.inf), np.zeros((*small, 3))
+    deep[tuple(low[:, one])], faces[tuple(low[:, one])] = depth[one], flat[one]
+    covers = covered(deep, faces)
+
+    def apart(some, at):
+        """In pixels. Facing square to each other counts as 8."""
+        return np.abs(depth[some] - deep[at]) + 8 * (1 - (flat[some] * faces[at]).sum(1))
+    found, off = covers[tuple(low)], apart(slice(None), tuple(low))
+    stray = np.flatnonzero(off > 2)
+    for down, right in ((low, high), (high, low), (high, high)):
+        at = np.minimum(down[0, stray], small[0] - 1), np.minimum(right[1, stray], small[1] - 1)
+        far = apart(stray, at)
+        better = far < off[stray]
+        found[stray[better]], off[stray[better]] = covers[at][better], far[better]
+    return found
+
+
+def covered(deep, flat):
+    """How much of the open space over each pixel the clay around it covers, from 0 on flat or bulging clay to 1 at the bottom of a deep hole.
+
+    Looks `WAYS` ways from each pixel for whatever rises highest above the surface there. `deep` is how near the clay is, in pixels, and `flat` the
+    way its faces point. Each pixel in a block of 4 by 4 looks other ways than its neighbors, and the end averages along the surface.
+    """
+    tall, wide = deep.shape
+    reach = max(REACH * max(deep.shape), 4)
+    edge, h, w = int(reach) + 4, -(-tall // 4) * 4, -(-wide // 4) * 4
+    z = np.full((h + 2 * edge, w + 2 * edge), -1e6, "f4")
+    z[edge:edge + tall, edge:edge + wide] = np.maximum(deep, -1e6)
+    face = np.zeros((h, w, 3), "f4")
+    face[:tall, :wide] = flat * (1, -1, 1)
+
+    def rise(row, column, by, x, y):
+        """How far the clay some pixels away rises above the surface here, and how far away it is, squared."""
+        n = face[row::by, column::by]
+        there, here = (z[edge + row + down:edge + h + down, edge + column + right:edge + w + right][::by, ::by][:n.shape[0], :n.shape[1]] for right, down in ((x, y), (0, 0)))
+        up = there - here
+        return n[..., 0] * x + n[..., 1] * y + n[..., 2] * up, x * x + y * y + up * up
+    found = np.zeros((h, w), "f4")
+    for number, (row, column) in enumerate(ORDER):
+        for way in range(WAYS):
+            turn, highest = 2 * np.pi * (way + number / 16) / WAYS, 0
+            for step in range(STEPS):
+                far = 1.5 * (reach / 1.5) ** ((step + number * 7 % 16 / 16) / STEPS)
+                up, square = rise(row, column, 4, round(far * np.cos(turn)), round(far * np.sin(turn)))
+                highest = np.maximum(highest, up / np.sqrt(square) * np.maximum(1 - square / (2 * reach) ** 2, 0))
+            found[row::4, column::4] += highest ** 2 / WAYS
+    padded, faces, alike = np.zeros_like(z), np.pad(face, ((edge, edge), (edge, edge), (0, 0))), {}
+    for low in (-2, -1):
+        padded[edge:edge + h, edge:edge + w], total, count = found, 0, 1e-6
+        for y, x in product(range(low, low + 4), repeat=2):
+            there = np.s_[edge + y:edge + h + y, edge + x:edge + w + x]
+            if (y, x) not in alike:  # how much both lie on one surface and face the same way
+                same = np.maximum(np.einsum("ijk,ijk->ij", face, faces[there]), 0)
+                alike[y, x] = np.maximum(1 - np.abs(rise(0, 0, 1, x, y)[0]) / 2, 0) * np.square(np.square(same))
+            total, count = total + alike[y, x] * padded[there], count + alike[y, x]
+        found = total / count
+    return found[:tall, :wide]
 
 
 def shown(size, crop, camera=None, whole=None):
@@ -157,23 +294,21 @@ def shown(size, crop, camera=None, whole=None):
     return [(0, 0, *size, crop, camera, whole)]
 
 
+def pixels_deep(camera, size, zoom):
+    """How many pixels one step of closeness is, in a picture this many times larger."""
+    return size[1] / camera.height * zoom * (camera.away if camera.fov else 1)
+
+
 def closeness(parts, camera, size, area, shape):
     """How near the model is at every pixel of an area, in pixels of that area. -inf where there is none."""
     zoom = shape[0] / (area[2] - area[0])
-    unit = size[1] / camera.height * zoom * (camera.height / 2 / np.tan(np.radians(camera.fov) / 2) if camera.fov else 1)
-    nearest = np.full(shape[0] * shape[1], -np.inf)
-    for part in parts:
-        xyz = camera.project(part.points, size)
-        xyz[:, :2] = (xyz[:, :2] - area[:2]) * zoom
-        for f, pixel, weight in fragments(xyz[:, :2], part.faces, shape):
-            np.maximum.at(nearest, pixel, (weight * xyz[part.faces[f], 2]).sum(1) * unit)
-    return nearest.reshape(shape[::-1])
+    return (seen(parts, camera, size, area[:2], zoom, shape)[0] * pixels_deep(camera, size, zoom)).reshape(shape[::-1])
 
 
-def shade(n):
-    """One soft light over the viewer's left shoulder, so the same form always reads the same."""
-    light = np.clip(n @ (LIGHT / np.linalg.norm(LIGHT)) * 0.5 + 0.5, 0, 1) ** 1.6
-    return CLAY * (0.22 + 0.95 * light[:, None])
+def shade(n, light=LIGHT):
+    """One soft light over the viewer's left shoulder, or over the right one, so the same form always reads the same."""
+    bright = np.clip(n @ (light / np.linalg.norm(light)) * 0.5 + 0.5, 0, 1) ** 1.6
+    return CLAY * (0.22 + 0.95 * bright[:, None])
 
 
 def frame(parts, views, size, margin=1.08):

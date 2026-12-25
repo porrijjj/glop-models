@@ -369,16 +369,16 @@ def view(camera):
     return f"Yaw {camera.yaw:g}°, elevation {camera.elevation:g}°, roll {camera.roll:g}°, {lens}"
 
 
-def every_picture(args, parts):
-    """One overlay below the other, for each picture in the marks."""
+def every_picture(args, parts, tool):
+    """What the tool draws of each picture in the marks, one below the other."""
     if not args.marks:
         raise Unreadable("Pass --reference, or --marks with the pictures to match.")
     files, rows, said = [args.marks.parent / given["file"] for given in open_marks(args.marks)["pictures"]], [], []
-    if len(files) > 1 and (args.around or args.lines or args.box):
-        raise Unreadable("--around, --lines and --box need one picture. Name it with --reference.")
+    if len(files) > 1 and (one := next((name for name in ("around", "lines", "box") if getattr(args, name, None)), None)):
+        raise Unreadable(f"--{one} works on one picture at a time. Pass --reference to choose which picture.")
     for file in files:
         try:
-            sheet, words, _ = reference_overlay(argparse.Namespace(**{**vars(args), "reference": file}), parts)
+            sheet, words, _ = tool(argparse.Namespace(**{**vars(args), "reference": file}), parts)
         except Unreadable as e:
             if len(files) == 1:
                 raise
@@ -404,7 +404,7 @@ def from_lines(args, reference):
 
 def reference_overlay(args, parts):
     if not args.reference:
-        return every_picture(args, parts)
+        return every_picture(args, parts, reference_overlay)
     (reference, args), lines = load_reference(args), read_lines(args.lines) if args.lines else {}
     if wide := reference.info["mirrored"]:
         lines = {name: (wide, 0) + line * (-1, 1) for name, line in lines.items()}
