@@ -1,39 +1,75 @@
-"""Compare a model with one reference picture, from the same camera.
+"""Compare a model with one or more reference pictures from the same camera.
 
+python reference_overlay.py MODEL.glb --marks marks.json --out match.png
+python reference_overlay.py --marks marks.json --out camera.png
 python reference_overlay.py MODEL.glb --reference front.png --yaw 0 --out match-front.png
-python reference_overlay.py MODEL.glb --reference photo.jpg --box 210 80 640 990 --yaw 35 --elevation 10 --fov 30 --out match.png
-python reference_overlay.py MODEL.glb --reference left.png --yaw 90 --spot 412 880 0 0 0.4 --spot 95 310 0 0.7 -0.5 --out match-left.png
 
-The model is moved and scaled evenly until it is as tall as the subject, or as wide when the subject is
-wider than tall. It is never stretched. When one part has the wrong size, that puts the others off too.
-Then line up on two spots that are right: for each, its pixel in the reference and its place on the model.
+Find the camera with --marks (normal way):
 
-With photos of different individuals, ignore the outline overlay and use the picture beside the matched
-render to compare forms and close-ups by eye.
+  1. Render a clay sheet with turnaround_sheet.py (saved sheets remember their cameras).
+  2. Pick 8 or more firm points visible in both (such as eye corners, nose tip, chin, ear lobe or corners of a
+     machine), spread across width, height and depth. Avoid hair or fur.
+  3. Put their pixels in marks.json (each model point is [across, down, "sheet.png"] measured from the sheet's
+     top-left corner, or [x, y, z] in meters; read it on a view where that spot faces you, not at the edge of the
+     outline; on a multi-version sheet, read from the current version; omit hidden points per picture; add
+     "mirror": true if a picture is horizontally flipped):
 
-A reference on a transparent background needs no --box unless the subject is cut off. Otherwise give the
-subject's left, top, right and bottom in pixels. The box can reach past the picture when the subject
-is cut off. With two spots the box is only needed to compare width and height.
+       {"points": {"nose tip": [412, 233, "turn.png"], "chin": [408, 290, "turn.png"], "ear lobe": [1010, 262, "side.png"]},
+        "pictures": [{"file": "photo.jpg", "points": {"nose tip": [541, 148], "chin": [525, 219], "ear lobe": [432, 170]}}]}
 
-The outline says nothing about the forms inside it. Trace those on the reference (brow, lids, lips, nostril wings) and pass the file
-with --lines. The same lines are drawn on the model, to compare by eye:
+  4. Run with --marks marks.json --out match.png (omit --reference to match every picture in the file).
+  5. Refine marks directly off match.png ([across, down, "match.png"] works for both clay and picture), saving to a
+     new output file. Add --around ACROSS DOWN HEIGHT to zoom in without refitting the camera.
 
-    {"brow": [[412, 300], [430, 292], [455, 296]], "upper lip": [[420, 380], [446, 374], [470, 381]]}
+Green rings show the marks; over the reference, each ring stretches from your mark to where that spot lands on the clay.
+
+Direction lines (find the angle without relying on the clay):
+
+  Under "directions" in a picture, list straight edges that run along the model's own directions, each given as two
+  pixels in the order the name says ("right" is the model's own right). Before any clay exists, a file with only
+  directions is enough (omit MODEL.glb):
+
+    {"pictures": [{"file": "photo.png", "directions": {
+      "right to left": [[[410, 805], [640, 865]], [[440, 414], [620, 446]], [[410, 560], [627, 602]]],
+      "bottom to top": [[[366, 740], [361, 480]], [[915, 600], [916, 470]], [[652, 970], [651, 880]]],
+      "back to front": [[[803, 841], [735, 863]], [[860, 421], [720, 452]], [[840, 1079], [760, 1116]]]}}]}
+
+  Mark two or more long lines, far apart, along two or three directions ("bottom to top" with only one other is often
+  not enough). Pairs on a face or animal, such as both eyes, run along one direction only: they cannot find a camera
+  and add little to points.
+  Marked lines appear in green and the camera's matching direction in blue. When points and lines disagree, the camera
+  follows the lines. Always compare the "Seen from" words with the picture: without visible perspective, lines given
+  the wrong way round fit just as well and bring no warning.
+
+Roll and perspective stay off unless the marks clearly call for them. Pass --yaw, --elevation, --roll or --fov to
+keep a value fixed. Red warnings flag an unreliable camera or marks that no single camera can explain. depth_map.py
+and shape_comparison.py read the same marks file. With --only, the whole model still finds the camera.
+
+Trace inner lines (brow, lids, lips, nostril wings, jaw) on the reference and pass --lines LINES.json to draw them on
+the clay from the same camera:
+
+  {"brow": [[412, 300], [430, 292], [455, 296]], "upper lip": [[420, 380], [446, 374], [470, 381]]}
+
+Manual camera (without --marks): pass --reference and --yaw (plus --elevation, --roll, --fov). The model scales
+evenly to the subject's height or width (never stretched); pass --box LEFT TOP RIGHT BOTTOM when the background is
+not transparent, or pass --spot twice to align two firm points when one mis-sized part skews the fit.
 """
+import argparse
 import warnings
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 import build_clay
+from camera import every_part, find_camera, open_marks, read_pair
 from model import Unreadable, bounds
-from picture import PAPER, SMOOTH, TROUBLE, Camera, command, draw, mark, on_paper, page, pen_over, run
+from picture import PAPER, SMOOTH, TROUBLE, Camera, command, draw, in_rows, labels, mark, on_paper, page, pen_over, run, shown
 
 OUTLINE, MISSING, SPOT, LINE = "#ff1f6b", "#1677d2", "#12a150", "#00b4d8"
-TALL = 720
+TALL, WIDE = 1000, 2000  # pixels: one picture, and a row of them
 
 
 @contextmanager
@@ -155,6 +191,7 @@ def compare(parts, camera, reference, box, area, known=None):
     w, h = max(round((right - left) * zoom), 1), max(round((bottom - top) * zoom), 1)
     model = draw(parts, camera, reference.size, (left, top, zoom, w, h))
     photo = window(reference, (left, top, left + w / zoom, top + h / zoom), (w, h))
+    photo.info["views"] = shown((w, h), (left, top, zoom))
     here, there = (np.asarray(p.getchannel("A")) > 127 for p in (model, photo))
     across, down = left + (np.arange(w) + 0.5) / zoom, top + (np.arange(h) + 0.5) / zoom
     for covered, limits in ((here, known), (there, box)):
@@ -171,6 +208,12 @@ class LinedUp:
     cut: np.ndarray  # whether the subject goes on past the left, top, right and bottom
     fitted: str      # what it was lined up on
     sizes: str       # how width and height compare
+    wrong: list = field(default_factory=list)  # what may be wrong with the marks, for the page in red
+    about: str = ""                            # how the camera was found from the marks
+    more: list = field(default_factory=list)   # details to print
+    marks: dict = field(default_factory=dict)  # by name, the pixel of each mark and of the same place on the model
+    directions: dict = field(default_factory=dict)  # by name, the ends of each line along the model, as marked and as this camera sees them
+    around: list = None                        # the close-up to show when the marks cover only a part
 
 
 def line_up(args, parts, reference):
@@ -180,10 +223,14 @@ def line_up(args, parts, reference):
     if cut_out and not clear.getbbox():
         raise Unreadable("Image is empty.")
     box = args.box or (subject(reference.getchannel("A")) if cut_out else None)
+    if args.marks and args.spot:
+        raise Unreadable("Pass --marks or --spot, not both.")
+    if args.yaw is None and not args.marks:
+        raise Unreadable("Pass --marks to find the camera, or set it by hand with --yaw.")
     if len(args.spot) not in (0, 2):
         raise Unreadable("Pass --spot twice, once for each spot.")
-    if not box and not args.spot:
-        raise Unreadable("This picture has no transparent background, so say where the subject is with --box.")
+    if not box and not args.spot and not args.marks:
+        raise Unreadable("No transparent background; pass --marks to find the camera, or --box for a manual fit.")
     if box and (box[0] >= box[2] or box[1] >= box[3]):
         raise Unreadable("Write the box as left, top, right, bottom.")
     if box and not clear.crop([int(np.floor(v)) for v in box[:2]] + [int(np.ceil(v)) for v in box[2:]]).getbbox():
@@ -195,35 +242,52 @@ def line_up(args, parts, reference):
     known = np.where(cut, frame, (-np.inf, -np.inf, np.inf, np.inf)).tolist() if cut_out else None
 
     low, high = bounds(parts)
-    camera = Camera(args.yaw, args.elevation, tuple((low + high) / 2), 4 * np.linalg.norm(high - low), args.roll, args.fov)
+    camera = Camera(args.yaw or 0, args.elevation or 0, tuple((low + high) / 2), 4 * np.linalg.norm(high - low), args.roll or 0, args.fov or 0)
     points = np.concatenate([p.points[np.unique(p.faces)] for p in parts])
+    found, fitted = {}, ""
+    if args.marks:
+        found = match(args, parts, size)
+        fitted, camera = found.pop("fitted"), found["camera"] if found["marks"] else replace(found["camera"], center=camera.center, height=camera.height)
+    marks = found.get("marks", {})
     if args.spot:
         camera, off = fit_spots(args.spot, camera, size)
-        fitted = f"Aligned on two spots {'within a pixel' if off <= 1 else f'within {np.ceil(off):.0f} pixels'}."
-    else:
+        fitted = f"Aligned on two spots {'within 1 pixel' if off <= 1 else f'within {np.ceil(off):.0f} pixels'}. Two spots can line up even from a wrong camera angle, so inspect the rest of the model by eye."
+    elif not marks and not box:
+        raise Unreadable("Direction lines give the camera angle, not where the model sits in the picture. Add two or more points to this picture, or pass --box.")
+    elif not marks:
         camera, _, side = fit(points, camera, box, size, seen)
-        fitted = f"Fitted by {('width', 'height')[side]}."
+        fitted = f"{fitted} Fitted by {('width', 'height')[side]}.".strip()
     low, high = extent(points, camera, size)
-    whole = [s for s in (0, 1) if box and seen[:, s].all() and (args.spot or s != side)]
+    whole = [s for s in (0, 1) if box and seen[:, s].all() and (args.spot or marks or s != side)]
     compared = sizes((high - low) / np.subtract(box[2:], box[:2]), whole) if whole else ""
     # Only the area around the subject.
-    around = np.array([low, high] + ([box[:2], box[2:]] if box else []))
-    edge = 0.08 * np.ptp(around, 0).max()
-    return LinedUp(camera, (*(around.min(0) - edge), *(around.max(0) + edge)), known, cut, fitted, compared)
+    around = np.array([low, high] + ([box[:2], box[2:]] if box else []) + [spot for both in marks.values() for spot in both])
+    long = np.ptp(around, 0).max()
+    around = np.array([around.min(0) - 0.08 * long, around.max(0) + 0.08 * long])
+    if marks:  # the subject can reach past a clay that does not fit, so the picture is shown for half the clay's size around it
+        far = np.clip([around[0] - 0.5 * long, around[1] + 0.5 * long], 0, size)
+        around = np.array([np.minimum(around[0], far[0]), np.maximum(around[1], far[1])])
+    return LinedUp(**{**found, "camera": camera}, area=tuple(around.ravel()), known=known, cut=cut, fitted=fitted, sizes=compared)
 
 
-def line_up_options(ap, close=""):
-    """The options that say where the subject is and which camera to use. `close` adds what else a close-up does."""
-    ap.add_argument("--reference", type=Path, required=True, metavar="PICTURE")
-    ap.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"), help="where the subject is, in the reference's pixels")
+def match(args, parts, size):
+    parts = every_part(args, parts)
+    return find_camera(parts, *read_pair(args.marks, args.reference, parts, args.out), size, (args.yaw, args.elevation, args.roll, args.fov), args.around)
+
+
+def line_up_options(ap, close="", several=False):
+    """The options that say where the subject is and which camera to use. `close` adds what else a close-up does. `several` allows every picture of the marks."""
+    ap.add_argument("--reference", type=Path, required=not several, metavar="PICTURE", help="reference picture (omit with --marks to match every picture in the file)" if several else "reference picture")
+    ap.add_argument("--marks", type=Path, metavar="MARKS.json", help="find the camera from matching points or direction lines in a marks file (normal way)")
+    ap.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"), help="subject bounds in reference pixels (manual camera or lines-only fit when background is not transparent)")
     ap.add_argument("--spot", type=float, nargs=5, action="append", default=[], metavar=("ACROSS", "DOWN", "X", "Y", "Z"),
-                    help="line up on this pixel of the reference and this place on the model. Give it twice")
+                    help="manual fit: align one reference pixel to one model point (pass twice)")
     ap.add_argument("--around", type=float, nargs=3, metavar=("ACROSS", "DOWN", "HEIGHT"),
-                    help=f"show only the area around this pixel of the reference, this many pixels tall{close}. The fit stays the same")
-    ap.add_argument("--yaw", type=float, required=True, help="0 is the front, 90 the model's own left side")
-    ap.add_argument("--elevation", type=float, default=0, help="how far the camera is raised")
-    ap.add_argument("--roll", type=float, default=0, help="how far to turn the model clockwise in the picture")
-    ap.add_argument("--fov", type=float, default=0, help="the picture's field of view from top to bottom. Leave out for a flat drawing")
+                    help=f"zoom in around one reference pixel, this many pixels tall{close} (does not refit the camera)")
+    ap.add_argument("--yaw", type=float, help="camera yaw in degrees (0 is front, 90 is the model's left side); with --marks, keeps yaw fixed")
+    ap.add_argument("--elevation", type=float, help="camera elevation in degrees; with --marks, keeps elevation fixed")
+    ap.add_argument("--roll", type=float, help="clockwise camera roll in degrees; with --marks, keeps roll fixed")
+    ap.add_argument("--fov", type=float, help="vertical field of view in degrees (omit for flat views); with --marks, keeps field of view fixed")
 
 
 def close_area(around):
@@ -259,13 +323,70 @@ def draw_lines(picture, lines):
     return outside
 
 
-def view(args):
-    lens = f"field of view {args.fov:g}°" if args.fov else "no perspective"
-    return f"Yaw {args.yaw:g}°, elevation {args.elevation:g}°, roll {args.roll:g}°, {lens}"
+def name_all(picture, spots, lines):
+    """Names beside the points, and beside the middle of what the picture shows of each line, clear of all of them."""
+    dots, middles = [], {}
+    for name, line in lines.items():
+        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+        dots.append(np.transpose([np.interp(np.arange(0, long[-1] + 6, 6), long, x) for x in np.transpose(line)]))
+        if len(inside := dots[-1][((dots[-1] > 0) & (dots[-1] < picture.size)).all(1)]):
+            middles[name] = inside[len(inside) // 2]
+    labels(picture, {**spots, **middles}, lines=dots)
+
+
+def draw_directions(picture, directions, corner, zoom, marked=True):
+    """The lines along the model: green as marked, and longer in blue the way this camera sees the same direction."""
+    with pen_over(picture) as pen:
+        for ends, seen in directions.values():
+            ends, seen = ((np.asarray(line) - corner) * zoom * SMOOTH for line in (ends, seen))
+            pen.line([tuple(p) for p in seen + (seen - seen[::-1]) * 0.3], MISSING, 2 * SMOOTH)
+            if marked:
+                pen.line([tuple(p) for p in ends], SPOT, 3 * SMOOTH)
+
+
+def view(camera):
+    lens = f"field of view {camera.fov:g}°" if camera.fov else "no perspective"
+    return f"Yaw {camera.yaw:g}°, elevation {camera.elevation:g}°, roll {camera.roll:g}°, {lens}"
+
+
+def every_picture(args, parts):
+    """One overlay below the other, for each picture in the marks."""
+    if not args.marks:
+        raise Unreadable("Pass --reference, or --marks with the pictures to match.")
+    files, rows, said = [args.marks.parent / given["file"] for given in open_marks(args.marks)["pictures"]], [], []
+    if len(files) > 1 and (args.around or args.lines or args.box):
+        raise Unreadable("--around, --lines and --box need one picture. Name it with --reference.")
+    for file in files:
+        try:
+            sheet, words, _ = reference_overlay(argparse.Namespace(**{**vars(args), "reference": file}), parts)
+        except Unreadable as e:
+            if len(files) == 1:
+                raise
+            sheet, words = Image.new("RGB", (1, 1), PAPER), str(e)
+        rows.append([(sheet, file.name if sheet.width > 1 else (f"{file.name}: {words}", TROUBLE))])
+        said.append(f"{file.name}: {words.removeprefix(f'{args.out}: ')}")
+    return (sheet, words, True) if len(files) == 1 else (page("Every picture", [], rows), f"{args.out}:\n" + "\n\n".join(said), True)
+
+
+def from_lines(args, reference):
+    """The angles and lens of a picture before there is a model."""
+    if not args.marks:
+        raise Unreadable('Pass a model, or pass --marks with lines under "directions" to find the camera before a model exists.')
+    found = match(args, [], reference.size)
+    zoom = TALL / max(reference.size)
+    picture = on_paper(reference.resize([max(round(v * zoom), 1) for v in reference.size]))
+    draw_directions(picture, found["directions"], (0, 0), zoom)
+    name_all(picture, {}, {name: ends * zoom for name, (ends, _) in found["directions"].items()})
+    sheet = page("Camera from direction lines", [found["fitted"], *((text, TROUBLE) for text in found["wrong"]), found["about"], view(found["camera"])], [[(picture, "Reference")]])
+    return sheet, f"{args.out}: " + "\n".join([found["fitted"], *found["wrong"], found["about"], *found["more"]]), True
 
 
 def reference_overlay(args, parts):
+    if not args.reference:
+        return every_picture(args, parts)
     reference, lines = load(args.reference), read_lines(args.lines) if args.lines else {}
+    if not parts:
+        return from_lines(args, reference)
     found = line_up(args, parts, reference)
     camera, area, cut, cut_out = found.camera, found.area, found.cut, found.known is not None
     said = [found.fitted, found.sizes]
@@ -273,14 +394,14 @@ def reference_overlay(args, parts):
         lost = "" if args.box else " and ".join(np.array(["width", "height"])[cut.reshape(2, 2).any(0)])
         said.append(f"Subject is cut off at the {edges(cut)}" + (f", so its {lost} cannot be compared." if lost else "."))
     photo, model, here, there = compare(parts, camera, reference, args.box, area, found.known)
-    notes = [" ".join(filter(None, said))]
+    notes = [" ".join(filter(None, said)), *((text, TROUBLE) for text in found.wrong), *filter(None, [found.about])]
     if cut_out:
         off = f"{(here ^ there).sum() / max(there.sum(), 1):.1%} of the {'visible subject' if cut.any() else 'subject'}"
         notes.append(f"Red extends past the reference; blue falls short. Total difference: {off}.")
-    if args.around:
-        area, close = close_area(args.around)
+    if around := args.around or found.around:
+        area, close = close_area(around)
         photo, model, here, there = compare(parts, camera, reference, args.box, area, found.known)
-        notes.append(f"{close} Fit and error apply to the whole model.")
+        notes.append(close if found.around else f"{close} Fit and error apply to the whole model.")
 
     over = on_paper(photo)
     if cut_out:
@@ -300,12 +421,23 @@ def reference_overlay(args, parts):
         for picture, spots in zip(pictures, (want, camera.project(places, reference.size)[:, :2], want)):
             for spot in (spots - area[:2]) * zoom:
                 mark(picture, spot[None], SPOT)
-    sheet = page("Reference overlay", [*notes, view(args)], [list(zip(pictures, ("Reference", "Model", "Model over reference")))])
-    return sheet, f"{args.out}: {' '.join(notes)}", True
+    marks = {name: (spots - area[:2]) * zoom for name, spots in found.marks.items()}
+    marks = {name: spots for name, spots in marks.items() if (spots > 0).all() and (spots < pictures[0].size).all()}
+    for i, picture in enumerate(pictures[:2]):
+        draw_directions(picture, found.directions, area[:2], zoom, marked=i == 0)
+    for i, picture in enumerate(pictures):
+        for spots in marks.values():
+            mark(picture, spots if i == 2 else spots[i:i + 1], SPOT)
+        if i < 2:
+            along = {name: (ends - area[:2]) * zoom for name, (ends, _) in found.directions.items() if i == 0}
+            name_all(picture, {name: spots[i] for name, spots in marks.items()}, {**along, **lines})
+    said = [note if isinstance(note, str) else note[0] for note in notes]
+    sheet = page("Reference overlay", [*notes, view(camera)], in_rows(list(zip(pictures, ("Reference", "Model", "Model over reference"))), 3 if 3 * photo.width <= WIDE else 2))
+    return sheet, f"{args.out}: " + ("\n".join([*said, *found.more]) if args.marks else " ".join(said)), True
 
 
 if __name__ == "__main__":
-    ap = command(__doc__)
-    line_up_options(ap)
-    ap.add_argument("--lines", type=Path, metavar="LINES.json", help="lines traced on the reference, in its pixels, to draw on the model too")
+    ap = command(__doc__, models="*")
+    line_up_options(ap, several=True)
+    ap.add_argument("--lines", type=Path, metavar="LINES.json", help="inner lines traced on the reference (pixels) to draw over the clay from the same camera")
     run(reference_overlay, ap)

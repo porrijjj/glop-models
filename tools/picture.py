@@ -4,15 +4,17 @@ Yaw 0 looks at the front. Yaw 90 looks at the model's own left side, 180 at its 
 Elevation is how far the camera is raised: 90 looks straight down.
 """
 import argparse
+import json
 import sys
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
+from PIL.PngImagePlugin import PngInfo
 
 from model import Unreadable, bounds, read, spread
 
@@ -39,11 +41,9 @@ class Camera:
 
     def axes(self):
         """Columns: right, up, and toward the camera."""
-        y, e, r = np.radians([self.yaw, self.elevation, self.roll])
-        toward = np.array([np.sin(y) * np.cos(e), np.sin(e), np.cos(y) * np.cos(e)])
-        right = np.array([np.cos(y), 0, -np.sin(y)])
-        up = np.cross(toward, right)
-        return np.column_stack([right * np.cos(r) + up * np.sin(r), up * np.cos(r) - right * np.sin(r), toward])
+        (y, e, r), (Y, E, R) = np.sin(turn := np.radians([self.yaw, self.elevation, self.roll])).tolist(), np.cos(turn).tolist()
+        right, up = np.array([Y, 0, -y]), np.array([-y * e, E, -Y * e])
+        return np.array([right * R + up * r, up * R - right * r, [y * E, e, Y * E]]).T
 
     def project(self, points, size):
         """Pixels across, pixels down, and closeness, which is larger for nearer points."""
@@ -56,6 +56,13 @@ class Camera:
             near = 1 / (1 - q[:, 2] / away)
         k = size[1] / self.height
         return np.column_stack([size[0] / 2 + q[:, 0] * near * k, size[1] / 2 - q[:, 1] * near * k, near if self.fov else q[:, 2]])
+
+    def place(self, pixel, closeness, size):
+        """The place that `project` puts there."""
+        away = self.height / 2 / np.tan(np.radians(self.fov) / 2) if self.fov else 1
+        near, deep = (closeness, away * (1 - 1 / closeness)) if self.fov else (1, closeness)
+        across, up = (np.asarray(pixel) - np.divide(size, 2)) * (1, -1) * self.height / size[1] / near
+        return self.center + self.axes() @ [across, up, deep]
 
     def ruler(self):
         """What a ruler along the picture's bottom reads, and one up its side: the model's own axis where it runs along one."""
@@ -118,6 +125,7 @@ def draw(parts, camera, size, crop=None, paint=None):
     how many times larger, and the width and height of the finished picture, after zooming. `paint` has a color for every part.
     """
     left, top, zoom, w, h = crop or (0, 0, 1, *size)
+    shows = shown((round(w), round(h)), (left, top, zoom), astuple(camera), size)
     w, h, zoom = round(w * SMOOTH), round(h * SMOOTH), zoom * SMOOTH
     axes = camera.axes()
     nearest, color = np.full(w * h, -np.inf), np.zeros((w * h, 4))
@@ -138,7 +146,14 @@ def draw(parts, camera, size, crop=None, paint=None):
             color[pixel, :3] = np.where(behind[f][:, None], (217, 45, 32), np.minimum(shade(n) * tint, 255))
             color[pixel, 3] = 255
     picture = Image.fromarray(color.reshape(h, w, 4).round().astype("u1"), "RGBA")
-    return picture.resize((round(w / SMOOTH), round(h / SMOOTH)), Image.Resampling.BOX)
+    picture = picture.resize((round(w / SMOOTH), round(h / SMOOTH)), Image.Resampling.BOX)
+    picture.info["views"] = shows
+    return picture
+
+
+def shown(size, crop, camera=None, whole=None):
+    """What a picture shows, kept in its file so a pixel of it can be found on the model, or without a camera in the reference."""
+    return [(0, 0, *size, crop, camera, whole)]
 
 
 def closeness(parts, camera, size, area, shape):
@@ -175,6 +190,7 @@ def frame(parts, views, size, margin=1.08):
 
 def on_paper(picture):
     paper = Image.new("RGB", picture.size, PAPER)
+    paper.info.update(picture.info)
     paper.paste(picture, mask=picture.getchannel("A"))
     return paper
 
@@ -205,6 +221,45 @@ def mark(picture, spots, color=TROUBLE, dashed=False):
     pen = ImageDraw.Draw(picture)
     for a, b in list(pairwise(zip(*(np.interp(steps, along, x) for x in ring))))[::1 + dashed]:
         pen.line([*a, *b], color, 3)
+
+
+def labels(picture, points, places=(), half=0, found=(), lines=()):
+    """A numbered circle at the place of each bend, then the points' names on top. `points` has where each one is.
+    A name stands as near its point as it can without covering a ring, a circle, a line or another name. A thin line leads to one that is further off."""
+    names, busy = [], []
+    full = [(x - r, y - r, x + r, y + r) for some, r in ((points.values(), 10), (places, half + 10), *((line, 2) for line in lines)) for x, y in some]
+    pen, (wide, tall) = ImageDraw.Draw(picture), picture.size
+    for name, (x, y) in points.items():
+        kind, tries = font(14, name), []
+        long = kind.getlength(name) + 4
+        for away in (11, 24, 40, 60, 85, 115):
+            for across, down in ((1, 0), (-1, 0), (1, -1), (-1, -1), (1, 1), (-1, 1), (0, -1), (0, 1)):
+                left, top = x + across * away + (across - 1) * long / 2, y + down * away + (down - 1) * 8
+                over = sum(left < d and left + long > a and top < e and top + 16 > b for a, b, d, e in full)
+                tries.append((over + 9 * (left < 0 or top < 0 or left + long > wide or top + 16 > tall), len(tries), away, left, top))
+        *_, away, left, top = min(tries)
+        left, top = min(max(left, 0), max(wide - long, 0)), min(max(top, 0), tall - 16)
+        full.append((left, top, left + long, top + 16))
+        names.append((name, kind, left + 2, top + 13))
+        busy += [(x, y), *((left + t, top + 8) for t in np.linspace(0, long, int(long // 12) + 2))]
+        if away > 11:
+            end = np.clip((x, y), (left, top), (left + long, top + 16))
+            pen.line([*((x, y) + (end - (x, y)) * 9 / max(np.hypot(*(end - (x, y))), 9)), *end], INK, 1)
+    for place, (number, bend) in zip(places, found):
+        ring(picture, number, place, half, bend.doubt, busy)
+    for name, kind, x, y in names:
+        pen.text((x, y), name, INK, kind, "ls", stroke_width=2, stroke_fill=PAPER)
+
+
+def ring(picture, number, at, half, doubt, busy):
+    """The number stands at the first corner that is free of names and other numbers."""
+    turn = np.exp(1j * np.linspace(0, 2 * np.pi, 49))
+    mark(picture, at + half * np.stack([turn.real, turn.imag], 1), TROUBLE, dashed=bool(doubt))
+    spots = np.clip(at + (half + 17) * 0.71 * np.array([(-1, -1), (1, -1), (-1, 1), (1, 1)]), (8, 10), np.subtract(picture.size, (8, 10)))
+    free = [min([28, *[np.hypot(*(spot - b)) for b in busy]]) for spot in spots]
+    x, y = spots[np.argmax(free)]
+    busy.append((x, y))
+    ImageDraw.Draw(picture).text((x, y), str(number), TROUBLE, font(20), "mm", stroke_width=3, stroke_fill=PAPER)
 
 
 def step(tall):
@@ -285,7 +340,7 @@ def page(title, notes, rows):
     top = gap + 8 + line * len(words)
     tall = top + sum(max(p.height for p, *_ in row) + line + gap for row in rows)
     sheet = Image.new("RGB", (wide + 2 * gap, tall), PAPER)
-    pen = ImageDraw.Draw(sheet)
+    pen, views = ImageDraw.Draw(sheet), sheet.info.setdefault("views", [])
     for i, (text, color, size) in enumerate(words):
         pen.text((gap, gap + 16 + i * line + (4 if i else 0)), text, color, font(size, text), "ls")
     y = top
@@ -294,6 +349,7 @@ def page(title, notes, rows):
         for (picture, caption, color), width in zip(row, across):
             pen.text((x, y + 14), caption, color, font(14, caption), "ls")
             sheet.paste(picture, (x, y + line))
+            views += [(x + left, y + line + top, *shows) for left, top, *shows in picture.info.get("views", ())]
             x += width + gap
         y += max(p.height for p, *_ in row) + line + gap
     return sheet
@@ -327,10 +383,10 @@ def length(meters, digits=3):
     return f"{whole}.{rest.rstrip('0')}".rstrip(".") + f" {unit}"
 
 
-def command(doc):
+def command(doc, models="+"):
     """The options every tool shares."""
     ap = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("models", type=Path, nargs="+", metavar="MODEL.glb", help="several files are drawn together, in place")
+    ap.add_argument("models", type=Path, nargs=models, metavar="MODEL.glb", help="several files are drawn together, in place")
     ap.add_argument("--out", type=Path, required=True, metavar="PICTURE.png")
     ap.add_argument("--only", nargs="+", default=[], metavar="PART", help="leave out every other part")
     return ap
@@ -378,9 +434,11 @@ def run(tool, ap):
             raise Unreadable("Name the picture something.png.")
         spare(args.out, *args.models, *filter(None, [getattr(args, "reference", None)]))
         sheet, words, fine = tool(args, read(args.models, args.only))
+        note = PngInfo()
+        note.add_text("views", json.dumps(sheet.info.get("views", ()), default=float))
         try:
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            sheet.save(args.out)
+            sheet.save(args.out, pnginfo=note)
         except OSError as e:
             raise Unreadable(f"Could not save {args.out.name}: {e.strerror or e}.") from None
         print(words)

@@ -476,7 +476,7 @@
     {
       "id": "reference-overlay",
       "name": "Reference overlay",
-      "use": "Places a reference picture, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups, and can draw inner lines traced on the picture over the clay from the same camera. Use the outline and traced lines when pictures show this exact design, and use the side-by-side matched render even with photos of different individuals (ignoring where overlays land) to compare forms and close-ups by eye; for relative spans and curves across individuals, or curves missed by an overlay, use Shape comparison.",
+      "use": "Finds the camera of any reference picture from matching marked points (read right off saved clay sheets), from straight direction lines in the picture (even before any clay exists), or from both together; places the reference, a matched camera render and an outline overlay side by side; and can draw inner lines traced on the picture over the clay from the same camera. Use it to find a picture's camera for any tool, to compare outlines and inner lines on one exact design, or to view side-by-side matched renders for photos of different individuals (ignoring where overlays land); manual camera angles and two-spot alignment still work.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -484,7 +484,7 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/reference_overlay.py MODEL.glb --reference PICTURE --yaw 0 --out overlay-front.png",
+      "run": "python tools/reference_overlay.py MODEL.glb --marks marks.json --out match.png",
       "files": [
         {
           "path": "explained/reference-overlay.md",
@@ -503,7 +503,7 @@
     {
       "id": "shape-comparison",
       "name": "Shape comparison",
-      "use": "Aligns the model and one or more reference pictures on two chosen points, compares distances relative to that span, and circles where the model's outline curves differently from every picture. Use it as a hint when the pictures show different individuals or do not match one exact design, or when a curve looks off and Reference overlay does not show it; when pictures show this exact design, start with Reference overlay.",
+      "use": "Aligns the model and one or more reference pictures on two chosen points (sharing the same marks file and sheet-pixel points as Reference overlay), compares distances relative to that span, and circles where the model's outline curves differently from every picture. Use it as a hint when pictures show different individuals or do not match one exact design, or when a curve looks off and Reference overlay does not show it; to find a picture's camera first, use Reference overlay.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -534,7 +534,7 @@
     {
       "id": "depth-map",
       "name": "Depth map",
-      "use": "Compares depth guessed from one reference picture with the model's depth from the same camera, coloring where large and small forms stick out or sink in too far relative to nearby clay. Use it as a hint to spot interior volume faults an outline misses, then inspect them by eye from another angle.",
+      "use": "Compares depth guessed from one reference picture with the model's depth from the same camera (accepting the same --marks camera match or manual angles as Reference overlay), coloring where large and small forms stick out or sink in too far relative to nearby clay. Use it as a hint to spot interior volume faults an outline misses, then inspect them by eye from another angle.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
