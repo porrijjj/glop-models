@@ -714,7 +714,7 @@
     {
       "id": "turned-part",
       "name": "Turned part",
-      "use": "Turns named parts around a pin and shows them at rest and turned, with close-ups and slices where free clay cuts a neighbor or a buried flat end pulls out, giving an exact first angle, how deep and where. Use it before rigging to find how far a joint can go and whether a part jams, cuts a neighbor or opens a gap; it can also draw a rough bend on one continuous surface (such as an arm or neck) only to look at, measuring nothing. It never changes the model and leaves the verdict to the reviewer; for contacts at rest, use Part contacts.",
+      "use": "Turns named parts around a pin and shows them at rest and turned, with close-ups and slices where free clay cuts a neighbor or a buried flat end pulls out, giving the first angle (exact when parts are apart at rest), how deep and where. Use it before rigging to find how far a joint can go and whether a part jams, cuts a neighbor or opens a gap; it can also draw a rough bend on one continuous surface (such as an arm or neck) only to look at, measuring nothing. It never changes the model and leaves the verdict to the reviewer; for contacts at rest, use Part contacts.",
       "types": [
         "static-mesh",
         "skeletal-mesh"

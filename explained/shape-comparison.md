@@ -7,11 +7,13 @@ Sometimes your reference pictures do not show one exact design. You might be sha
 Shape comparison marks the same steady points on the model and in every reference picture, then turns, mirrors and scales them until two chosen points match. From there it compares two things:
 
 - **Outline curves:** red circles mark spots where the model bends differently from every picture. **Sharper curve** means a corner or bend turns more tightly than in the pictures, **Softer curve** means a corner is too round or a curve is too shallow, and **Opposite** means the clay curves at least 4° one way where every picture curves at least 4° the other way (a hollow where they bulge, or the reverse).
-- **Relative distances:** each row below compares the span between two points as a share of the aligned pair. The horizontal bar through each dot shows how far it could shift if a mark is slightly off, plus a small camera tilt on the model.
+- **Relative distances:** each row below compares the span between two points as a share of the aligned pair. The horizontal bar through each dot shows how far it could shift if a mark is slightly off, plus a small camera tilt on the model. When the model lies outside the pictures' range yet the margin bars still overlap, the row reads **Longer, if the marks are right** or **Shorter, if the marks are right**.
 
-In the sheet below, three different penguins (one mirrored to face the same way) are aligned on crown and tail. Natural differences in their scarves and backs stay unflagged, while the two real faults stand out: the squared-off back of the head is circled as a **Sharper curve** (51° against 26° to 28°), and **tail to toe** turns red as **Longer than every picture** because the feet stick out too far. Meanwhile **crown to toe** reads **Too close to tell** because the margin bars still overlap.
+In the sheet below, three different penguins (one mirrored to face the same way) are aligned on crown and tail. Natural differences in their scarves and backs stay unflagged, while the two real faults stand out: the squared-off back of the head is circled as a **Sharper curve** (51° against 26° to 28°), and **tail to toe** turns red as **Longer than every picture** because the feet stick out too far. Meanwhile **crown to toe** reads **Longer, if the marks are right** because the model sits past every picture yet the margin bars still overlap.
 
 ![Aligned on crown and tail across three penguins, only the squared-off back of the head and the overlong tail-to-toe distance stand out.](shape-penguin-catch.png)
+
+**Choose a base about as long as the longest distance you compare.** The default mark margin is 1% of the widest distance between marks, so with a base a third as long, even 20 points of difference cannot be clear. A larger picture alone does not shrink that margin; exact marks and a smaller `"off"` do.
 
 ## Catching a subtle curve on one design
 

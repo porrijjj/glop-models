@@ -7,6 +7,8 @@ With several files, each file counts as one part; with one file, each named part
 are compared. Pass one part alone, or name it with --only, to compare the separate shapes inside it, even if they have no
 names of their own.
 
+A model with hundreds of shapes, such as hair, takes a few minutes. Name the parts you need with --only to make it quick.
+
 Spots appear in priority order (up to 8 per page; use --page for the rest, or --only to focus on specific parts):
   1. Open ends that stop short: flat cut ends (such as a hair lock root or strap end) stopping just short of another part
      with a visible gap.
@@ -18,6 +20,7 @@ No open ends on page 1 does not mean all contacts are right: rounded tips that s
 thin slit, cloth standing off all around, and clay poking through cloth do not appear first. Overlap depth is the farthest
 point of one part's surface inside the other. Compare every contact against the reference; the tool only measures.
 """
+import sys
 from collections import Counter
 from dataclasses import replace
 from itertools import combinations
@@ -34,9 +37,12 @@ from surface import EXACT, surface
 NEAR = 0.01      # of the model's longest side
 AT_ONCE = 20_000  # pairs of a point and a face worked on together. More are split into points closer together first
 PAIRS = 8        # on one page
+MANY = 200       # shapes, from which on it takes minutes
 SAME = 1000      # what two solids share is this much deeper than either goes under the other when they are the same
 SHARP = 40       # degrees a surface turns by at the rim of an end
 SPOTS = 64       # looked at on every end
+ROUNDS = 4       # of a closer look around the deepest or narrowest spot
+KEPT = 64        # faces in each
 VIEWS = [(yaw, elevation) for elevation in (15, -30, 50) for yaw in range(0, 360, 45)]
 
 
@@ -132,7 +138,17 @@ def search(solid, measure):
         points = points[far[cells] + np.linalg.norm(points - some[cells], axis=1) > most + 0.01 * abs(most)]
         if not len(points):
             break
-    return top[np.linalg.norm(top - top.mean(0), axis=1).argmin()], *tried
+    middle = top[np.linalg.norm(top - top.mean(0), axis=1).argmin()]
+    # Between the points tried it can be a little more, so the faces around the best one are cut into four again and again.
+    for _ in range(ROUNDS):
+        faces = faces[np.linalg.norm(faces - middle, axis=2).min(1).argsort()[:KEPT]]
+        halves = (faces + np.roll(faces, -1, 1)) / 2
+        some = np.unique(halves.reshape(-1, 3), axis=0)
+        far = measure(some)
+        if far.max() > most + 0.001 * abs(most):
+            most, middle = far.max(), some[far.argmax()]
+        faces = np.concatenate([halves, *(np.stack([faces[:, n], halves[:, n], halves[:, n - 1]], 1) for n in range(3))])
+    return middle, *tried
 
 
 def separate(part):
@@ -155,8 +171,9 @@ def separate(part):
     return [replace(part, name=name, faces=part.faces[some], normals=None if part.normals is None else part.normals[some], group=(name, name)) for name, some in zip(names, rows)]
 
 
-def ends(solid):
-    """Every small flat side of a solid with a sharp rim, but not the long edge of a sheet: spots spread evenly over it, the way it faces at each, and how wide it is."""
+def ends(solid, least=None):
+    """Every small flat side of a solid with a sharp rim, but not the long edge of a sheet: spots spread evenly over it, the way it faces at each,
+    and how wide it is. With `least`, every flat side that is wider than that."""
     mesh = solid.to_mesh64()
     points, faces = mesh.vert_properties[:, :3], mesh.tri_verts.astype(int)
     way = facing(points, faces)
@@ -168,12 +185,24 @@ def ends(solid):
     side = joined(len(faces), pairs[~sharp])
     size, rim = np.bincount(side, area, len(faces)), np.bincount(side[pairs[sharp]].ravel(), np.repeat(long[sharp], 2), len(faces))
     flat = np.linalg.norm([np.bincount(side, area * x, len(faces)) for x in way.T], axis=0)
-    step = np.arange(SPOTS)
+    step = np.arange(SPOTS) + 0.5  # so none lies on a corner
     u, v = np.sqrt(step * 0.7548776662 % 1), step * 0.5698402910 % 1  # fills any triangle evenly
-    for n in np.flatnonzero((rim > 0) & (rim ** 2 < 40 * size) & (size < area.sum() / 10) & (flat > 0.9 * size)):  # a square has 16
+    fits = (rim ** 2 < 40 * size) & (size < area.sum() / 10) if least is None else 4 * size > least * rim  # a square has 16
+    for n in np.flatnonzero((rim > 0) & fits & (flat > 0.9 * size)):
         rows = np.flatnonzero(side == n)
-        rows = rows[np.searchsorted(np.cumsum(area[rows])[:-1], (step + 0.5) / SPOTS * size[n])]
+        rows = rows[np.searchsorted(np.cumsum(area[rows])[:-1], step / SPOTS * size[n])]
         yield np.einsum("ij,ijk->ik", np.stack([1 - u, u * (1 - v), u * v], 1), points[faces[rows]]), way[rows], 4 * size[n] / rim[n]
+
+
+def inside(spots, clay):
+    """Which of these spots are inside the clay."""
+    low, high = np.reshape(clay.bounding_box(), (2, 3))
+    found = ((spots > low) & (spots < high)).all(1)
+    way = (high - low).max() * np.array([2, 0.02, 0.03])  # a little off, so no edge or flat side lies along it. Any more would be slow
+    for n in np.flatnonzero(found):
+        hit = clay.ray_cast(tuple(spots[n]), tuple(spots[n] + way))
+        found[n] = bool(hit) and np.dot(hit[0].normal, way) > 0
+    return found
 
 
 def open_ends(number, solids, parts, near):
@@ -183,28 +212,28 @@ def open_ends(number, solids, parts, near):
     others = boxes[[parts[n].group != parts[number].group for n in solids]]
     looks = [Camera(*view).axes()[:, 2] for view in VIEWS]
 
-    def met(start, way):
-        """The first surface of every solid on the way out: how far off it is, whether the way leaves the solid there, and which one it is."""
+    def met(start, way, far):
+        """The first surface of every solid on the way out: how far off it is, and which one it is."""
         sides = np.sort((boxes - start) / np.where(way, way, 1e-300), 1)  # where the way goes into each box and out again
         for n in np.flatnonzero(np.maximum(sides[:, 0].max(1), 0) <= np.minimum(sides[:, 1].min(1), far)):
             if hits := solids[names[n]].ray_cast(tuple(start), tuple(start + far * way)):
-                yield hits[0].distance * far, np.dot(hits[0].normal, way) > 0, names[n]
+                yield hits[0].distance * far, names[n]
     for spots, ways, wide in ends(solids[number]):
         reach = min(near, wide)  # farther off than it is wide, an end is just free
         if wide < near / 4 or not (np.maximum(others[:, 0] - spots.max(0), spots.min(0) - others[:, 1]).max(1) < reach).any():
             continue
-        free, short = 0, []
-        for spot, way in zip(spots + ways * exact, ways):
-            first = list(met(spot, way))
-            if not any(leaves for _, leaves, _ in first):  # not inside another or right against it
-                free += 1
-                gap, _, other = min(first, default=(far, False, number))
-                if gap < reach and parts[other].group != parts[number].group:
-                    short.append((spot, way, gap, other))
-        if len(short) < max(free / 2, SPOTS / 8):  # most of what is not buried has to face the other part, and most of that gap has to show
+        out, short = spots + ways * exact, []
+        free = np.full(len(out), True)
+        for n in np.flatnonzero((np.maximum(boxes[:, 0] - out.max(0), out.min(0) - boxes[:, 1]) < 0).all(1)):
+            free &= ~inside(out, solids[names[n]])
+        for spot, way in zip(out[free], ways[free]):
+            gap, other = min(met(spot, way, reach), default=(far, number))
+            if parts[other].group != parts[number].group:
+                short.append((spot, way, gap, other))
+        if len(short) < max(free.sum() / 2, SPOTS / 8):  # most of what is not buried has to face the other part, and most of that gap has to show
             continue
         # A slit that shows only from exactly along it is a close fit.
-        seen = [(spot, other) for spot, way, gap, other in short if any(abs(way @ look) > 0.1 and not any(met(spot + way * gap / 2, look)) for look in looks)]
+        seen = [(spot, other) for spot, way, gap, other in short if any(abs(way @ look) > 0.1 and not any(met(spot + way * gap / 2, look, far)) for look in looks)]
         if len(seen) >= max(len(short) / 2, SPOTS / 8):
             other = Counter(other for _, other in seen).most_common(1)[0][0]
             spots = np.array([spot for spot, which in seen if which == other])
@@ -212,6 +241,14 @@ def open_ends(number, solids, parts, near):
             gap = np.linalg.norm(there - spots, axis=1)
             middle = gap.argsort()[len(gap) // 2]
             yield other, (gap[middle], spots[middle], there[middle], 0, spots)
+
+
+def apart(one, two, near):
+    """How far apart two solids are, or `near` if that is less. It looks close by first, as looking far is slow on fine clay."""
+    for part in (64, 16, 4, 1):
+        if (gap := one.min_gap(two, near / part)) < near / part:
+            break
+    return gap
 
 
 def contact(one, two, near):
@@ -243,7 +280,7 @@ def contact(one, two, near):
                 return *inner, 0, around
         if -found[0] > exact:
             return *found, len(shared.decompose()), rim
-    gap = one.min_gap(two, near)
+    gap = apart(one, two, near)
     if gap >= near:
         return None
     low, high = np.reshape(two.bounding_box(), (2, 3))
@@ -317,7 +354,7 @@ def close_ups(pair, found, whole, paint=COLORS, size=SIZE):
     # A spot at the very edge of a part has no clay on one side, so the cut moves over by up to as much as it is deep until it shows both parts.
     alone = [replace(p, group=(n,)) for n, p in enumerate(pair)]  # two parts of one group would share a color
     for over in (0, *(way / 2 ** n for n in range(5, -1, -1) for way in (1, -1))):
-        cut, _, insides = cut_picture(alone, side, middle @ side.axes()[:, 2] + over * abs(amount), paint, size=size)
+        cut, _, insides, _ = cut_picture(alone, side, middle @ side.axes()[:, 2] + over * abs(amount), paint, size=size)
         cuts.append((shown(insides), cut))
         if cuts[-1][0] > near ** 2 / 2:
             break
@@ -326,33 +363,53 @@ def close_ups(pair, found, whole, paint=COLORS, size=SIZE):
     return tile, cut, camera, f"Squares are {length(step(tall))}" + ". Too thin to show here" * bool(clay < near ** 2 / 10)
 
 
+def titles(parts):
+    """What every part is called on the page."""
+    return [p.name if p.name == p.group[1] else f"{p.group[1]} ({p.name})" for p in parts]
+
+
+def placed(parts):
+    """A function that writes a place as finely as suits the size of the model."""
+    digits = max(0, 3 - int(np.floor(np.log10(np.ptp(bounds(parts), 0).max()))))
+    return lambda spot: " ".join(f"{round(x, digits) + 0.0:.{digits}f}" for x in spot)
+
+
+def not_measured(names):
+    return f"Not measured (open or broken surface): {', '.join(names)}. See file_summary.py.", TROUBLE
+
+
 def part_contacts(args, parts):
     if len(parts) == 1:
         parts = separate(parts[0])
     if len(parts) < 2:
         raise Unreadable("Need at least two parts to compare, or one part that contains two or more separate shapes.")
+    if len(parts) > MANY:
+        print(f"{len(parts)} shapes take a few minutes. Name the parts you need with --only to make it quick.", file=sys.stderr, flush=True)
     whole = np.ptp(bounds(parts), 0).max()
     near = NEAR * whole if args.near is None else args.near
     if not 0 < near < np.inf:
         raise Unreadable("Distance after --near must be a number greater than zero.")
-    names = [p.name if p.name == p.group[1] else f"{p.group[1]} ({p.name})" for p in parts]
+    names, place = titles(parts), placed(parts)
     solids, inside = {}, Counter()
     for number, part in enumerate(parts):
         solid, count = measurable(part)
         inside[part.group] += count
         if solid is not None:
             solids[number] = solid
-    exact, close = EXACT * np.abs(bounds(parts)).max(), []
+    exact, close, beside = EXACT * np.abs(bounds(parts)).max(), [], []
     for pair in combinations(solids, 2):
         one, two = (solids[n] for n in pair)
         (low, high), (start, end) = (np.reshape(s.bounding_box(), (2, 3)) for s in (one, two))
-        if (np.maximum(low - end, start - high) < near).all():
-            shared = one ^ two
-            gap = one.min_gap(two, near) if shared.is_empty() else -2 * shared.volume() / shared.surface_area()  # about as deep as it is thick
-            if gap < near:
-                close.append((abs(gap), pair, gap <= exact))
-    close.sort()
-    pairs = [pair for _, pair, _ in close if parts[pair[0]].group != parts[pair[1]].group]
+        far, other = np.maximum(low - end, start - high).max(), parts[pair[0]].group != parts[pair[1]].group
+        # Hair can be hundreds of shapes in one part. Which of those touch is enough here, and how far apart they are is only measured for what is loose.
+        reach = near if other else 2 * exact
+        gap = reach if far >= reach else apart(one, two, near) if other else one.min_gap(two, reach)
+        if not gap and not (shared := one ^ two).is_empty():
+            close.append((2 * shared.volume() / shared.surface_area(), pair, True))  # about as deep as it is thick
+        elif gap < reach:
+            close.append((gap, pair, gap <= exact))
+        elif far < near and not other:
+            beside.append(pair)
 
     # Whatever touches nothing, next to its nearest neighbor. The piece with the most clay is what the rest should touch.
     piece = joined(len(parts), np.array([pair for _, pair, touch in close if touch], int).reshape(-1, 2))
@@ -360,6 +417,10 @@ def part_contacts(args, parts):
     for n, solid in solids.items():
         clay[piece[n]] = clay.get(piece[n], 0) + solid.volume()
     loose = [[k for k in solids if piece[k] == n] for n in clay if clay[n] < max(clay.values())]
+    single = set(sum(loose, []))
+    close += [(gap, pair, False) for pair in beside if piece[pair[0]] != piece[pair[1]] and single & {*pair} and (gap := apart(*(solids[n] for n in pair), near)) < near]
+    close.sort()
+    pairs = [pair for _, pair, _ in close if parts[pair[0]].group != parts[pair[1]].group]
     beside = [next((pair for _, pair, _ in close if (pair[0] in some) != (pair[1] in some)), None) for some in loose]
     first = {}
     for pair in pairs:  # every two parts once, where they are closest to just touching
@@ -391,17 +452,16 @@ def part_contacts(args, parts):
         facts[-1] += f" By part: {listed([f'{name} ({count})' for name, count in met])}."
     if held := [f"{name} ({count})" for (_, name), count in inside.most_common() if count > 1]:
         facts.append(f"Shapes inside the same part are not compared: {listed(held)}. Add --only PART to compare the shapes inside one part.")
-    if broken := [name for number, name in enumerate(names) if number not in solids]:
-        facts.append((f"Not measured (open or broken surface): {', '.join(broken)}. See file_summary.py.", TROUBLE))
+    if len(solids) < len(parts):
+        facts.append(not_measured([name for number, name in enumerate(names) if number not in solids]))
     if pages > 1:
         facts.append(f"Page {args.page} of {pages}." + (f" Add --page {args.page + 1} for the next pairs." if args.page < pages else ""))
     words, tiles = [f if isinstance(f, str) else f[0] for f in facts], []
-    digits = max(0, 3 - int(np.floor(np.log10(whole))))
     for number, ((i, j), end) in list(enumerate(shown, 1))[(args.page - 1) * PAIRS:args.page * PAIRS]:
         found = end or contact(solids[i], solids[j], near)
         within = [which for which, m, n in (("first", i, j), ("second", j, i)) if found[3] and (solids[m] - solids[n]).is_empty()]
         seen = f"open end stops about {length(found[0], 2)} short" if end else fact(found[0], found[3], within and within[0])
-        words.append(f"{number}. {names[i]} + {names[j]}: {seen}, near {' '.join(f'{x:.{digits}f}' for x in (found[1] + found[2]) / 2)}")
+        words.append(f"{number}. {names[i]} + {names[j]}: {seen}, near {place((found[1] + found[2]) / 2)}")
         tile, cut, _, squares = close_ups([parts[i], parts[j]], found, whole)
         tiles += [(tile, f"{number}. {names[i]} + {names[j]}"), (cut, f"{seen[0].upper()}{seen[1:]}. {squares}")]
     if tiles:
