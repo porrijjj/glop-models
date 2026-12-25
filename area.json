@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "id": "models",
   "name": "Models",
   "types": [
@@ -399,7 +399,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/build_clay.py SOURCE.json --out MODEL.glb",
+      "script": "tools/build_clay.py",
+      "args": "SOURCE.json --out MODEL.glb",
       "files": [
         {
           "path": "explained/clay-from-shapes.md",
@@ -426,7 +427,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/brush_clay.py MODEL.glb STROKES.json --out NEW.glb --show strokes.png",
+      "script": "tools/brush_clay.py",
+      "args": "MODEL.glb STROKES.json --out NEW.glb --show strokes.png",
       "files": [
         {
           "path": "explained/clay-brush.md",
@@ -457,7 +459,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/turnaround_sheet.py MODEL.glb --angle YAW ELEVATION --out turnaround.png",
+      "script": "tools/turnaround_sheet.py",
+      "args": "MODEL.glb --angle YAW ELEVATION --out turnaround.png",
       "files": [
         {
           "path": "explained/turnaround-sheet.md",
@@ -484,7 +487,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/reference_overlay.py MODEL.glb --marks marks.json --out match.png",
+      "script": "tools/reference_overlay.py",
+      "args": "MODEL.glb --marks marks.json --out match.png",
       "files": [
         {
           "path": "explained/reference-overlay.md",
@@ -511,7 +515,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/shape_comparison.py MODEL.glb --marks marks.json --yaw 90 --out shape.png",
+      "script": "tools/shape_comparison.py",
+      "args": "MODEL.glb --marks marks.json --yaw 90 --out shape.png",
       "files": [
         {
           "path": "explained/shape-comparison.md",
@@ -547,7 +552,8 @@
         "angled-views",
         "single-view"
       ],
-      "run": "python tools/depth_map.py MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png",
+      "script": "tools/depth_map.py",
+      "args": "MODEL.glb --reference PICTURE --yaw 0 --depth DEPTH_PICTURE --out depth-front.png",
       "files": [
         {
           "path": "explained/depth-map.md",
@@ -578,7 +584,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/cross_sections.py MODEL.glb --out sections.png",
+      "script": "tools/cross_sections.py",
+      "args": "MODEL.glb --out sections.png",
       "files": [
         {
           "path": "explained/cross-sections.md",
@@ -608,7 +615,8 @@
       "tags": [
         "multi-part"
       ],
-      "run": "python tools/join_parts.py PART.glb OTHER.glb --out WHOLE.glb",
+      "script": "tools/join_parts.py",
+      "args": "PART.glb OTHER.glb --out WHOLE.glb",
       "files": [
         {
           "path": "explained/join-parts.md",
@@ -631,7 +639,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/part_contacts.py MODEL.glb --out contacts.png",
+      "script": "tools/part_contacts.py",
+      "args": "MODEL.glb --out contacts.png",
       "files": [
         {
           "path": "explained/part-contacts.md",
@@ -658,7 +667,8 @@
       "stages": [
         "blockout"
       ],
-      "run": "python tools/file_summary.py MODEL.glb --out summary.png",
+      "script": "tools/file_summary.py",
+      "args": "MODEL.glb --out summary.png",
       "files": [
         {
           "path": "explained/file-summary.md",

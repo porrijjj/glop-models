@@ -4,7 +4,7 @@ Read `area.json` for Reference validations. Any source works: photos, drawings, 
 
 ## Choose the reference set
 
-Put one **Reference set** tag in `tags` in `asset.json` (required before Blockout approval; see `area.json`) for the final **Construction** pictures that set the whole asset's proportions. One part with better pictures does not change it. If the set changes (for example, loose photos turned into a generated turnaround, or a design picture made for an invented creature), update the tag.
+Choose one **Reference set** tag with `glop set` (required before Blockout approval; see `area.json`) for the final **Construction** pictures that set the whole asset's proportions. One part with better pictures does not change it. If the set changes (for example, loose photos turned into a generated turnaround, or a design picture made for an invented creature), update the tag.
 
 | Reference set | Line up | Measure | Watch out for | Conflict winner |
 | --- | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ Put one **Reference set** tag in `tags` in `asset.json` (required before Blockou
 7. **Write chosen guesses.** For unseen sides, depths or joins needed for the asset's volumes and joins (tiny hidden details can wait), write one chosen shape a modeler can follow, sized against something visible (such as "nose sticks out half an eye width") and noting what mirrors the visible side. Chosen sizes must fit each other and the visible outline (never size an inner part thicker than what wraps it, or shift heights off the picture). To revise an approved guess later, update it in the reference `notes.md` first; the Reference stage then needs review again.
 
    Examples of what is easily left open: in a single view, a face's brow, nose, lips, chin and back of the head with hair; a body's chest, back, belly, seat and backs of clothes; or the back of a machine or animal. In unrelated views without straight front, back or top shots, widths are easily left open.
-8. **Hand in `asset.json` and reference `notes.md`.** Record `tools` and `sources` per image in `asset.json`. Put roles, conflicts, leads, guesses and written lengths (naming both endpoints so someone else can measure the same span) in one `notes.md` beside the images.
+8. **Hand in the images and reference `notes.md`.** List the images under `live` in the step in `asset.json`, with `tools` and `sources` per image. Then run `glop hand-in` with `--attach notes.md`, which keeps both, and give the reviewer the revision it prints. Put roles, conflicts, leads, guesses and written lengths (naming both endpoints so someone else can measure the same span) in one `notes.md` beside the images.
 
 ## Generating images
 
@@ -56,7 +56,9 @@ A review must be independent: the reviewer neither gathered nor edited the image
 - When front and side views were made from a user's angled picture (such as for a close-up face), confirm them together against that picture: take widths from the front view and depths from the side view, turn them to the angle of the user's picture, and compare. If the far eyebrow or eye shows in the side view, it is not a true side view. Front and side outlines also do not settle the shape between them, so hair and neck still need a look at the user's picture.
 - Do `asset.json` (`tools`, `sources`) and reference `notes.md` (roles, conflicts, leads, guesses) match the pictures? A wrong description is a fault, never a guess; setting a picture aside on purpose is fine unless too little remains.
 
-Require changes when a fault would make a maker model the wrong shape or invent one; put minor slips in review text. For each fault, record picture, place, error, clay impact, whether reference `notes.md` covers it, and smallest fix. After a revision, inspect new pictures first, then read the earlier review and confirm every named fault is gone.
+Require changes when a fault would make a maker model the wrong shape or invent one; put minor slips in review text. For each fault, record picture, place, error, clay impact, whether reference `notes.md` covers it, and smallest fix. After a revision, inspect new pictures first, then read the earlier review (`glop show`) and confirm every named fault is gone.
+
+Save what you found with `glop result`, then your verdict with `glop review`, both for the revision you looked at. `glop help review` shows how.
 
 ## Landmarks and matching
 

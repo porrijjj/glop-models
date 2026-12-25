@@ -11,7 +11,9 @@ This skill structures 3D game asset work into stages with independent reviews an
 
 ## Where to start
 
-Read `area.json` for the asset types, tags, stages, validations and tools, and `core/README.md` for asset files, status rules, forks, comments and publishing the dashboard. An asset's `tags` in `asset.json` (one required **Reference set** tag, plus optional technique tags and `multi-part`) pick the matching rules and suggested tools (suggestions, never bans). Run any script in `tools/` with `--help` for usage.
+Install the requirements once: `pip install -r core/requirements.txt -r tools/requirements.txt` (Python 3.12 or newer).
+
+Read `area.json` for the asset types, tags, stages, validations and tools. In the guides, `glop` stands for `python core/glop.py`: `glop help` lists its commands, and `glop help COMMAND` explains one. Use it to hand in files and save results and reviews, never writing those into `asset.json` by hand. Only `live`, `parts` with their `steps`, `tools` and `sources` are written there by hand, as `core/schema/asset.schema.json` and `core/schema/files.schema.json` describe. An asset's `tags` in `asset.json` (one required **Reference set** tag, plus optional technique tags and `multi-part`) pick the matching rules and suggested tools (suggestions, never bans). Run any script in `tools/` with `--help` for usage.
 
 Read only the guide for your current task:
 
