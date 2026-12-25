@@ -488,7 +488,7 @@ def shape_comparison(args, parts):
 
     notes = [f"Turned and scaled until {base[0]} and {base[1]} match. Black is the model. Camera: {cameras[0].label}."]
     if marks["outline"]:
-        where = f"compared from {marks['outline'][0]} to {marks['outline'][-1]} (nothing else was looked at)"
+        where = f"compared from {marks['outline'][0]} to {marks['outline'][-1]} (no other curve was compared)"
         them, fewer = f"{'every' if several else 'the'} picture", ""
         if compared - whole >= 0.05 or any(len(b.pictures) < len(others) for b in found):
             them, fewer = "every picture that shows the place", f" Only {whole:.0%} of the outline could be compared with every picture."

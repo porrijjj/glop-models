@@ -52,7 +52,7 @@
       "id": "blockout",
       "name": "Blockout",
       "goal": "Match the silhouette and distribution of volume through the turn.",
-      "done": "Silhouette and volume distribution match the reference set through the turn for every part and the whole asset, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or carved detail.",
+      "done": "Silhouette and volume distribution match the reference set through the turn for every part and the whole asset, keeping defining curves and peaks clear at any scale. Neighboring parts keep their contacts, joins and clearances. Every shape is a closed surface in one neutral, opaque clay with no painted color, textures, decoration or fine surface detail; forms that carry likeness at the closest camera distance belong in Blockout.",
       "holds": "one",
       "requires": [
         "reference-set"
@@ -152,7 +152,7 @@
     {
       "id": "organic",
       "name": "Organic",
-      "about": "Rounded, living or soft forms shaped by volume and continuous curves, compared through named landmarks and profile lines (such as people, animals, trunks or cushions).",
+      "about": "Rounded, living or soft forms shaped by volume and continuous curves, compared through named landmarks, profile lines and the forms between them (such as people, animals, trunks or cushions).",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -231,7 +231,7 @@
     {
       "id": "looks-like-reference",
       "name": "Looks like the reference",
-      "proves": "The reviewer confirms the model matches its reference set in proportions, landmarks and curves: directly across matching views for turnaround or angled references, within shared relative proportions and curves for unrelated natural views, or matching the given view with believable depth and hidden sides for a single view.",
+      "proves": "The reviewer confirms the model matches its reference set in proportions, landmarks, curves and the forms between them: directly across matching views for turnaround or angled references, within shared relative proportions and curves for unrelated natural views, or matching the given view with believable depth and hidden sides for a single view.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -476,7 +476,7 @@
     {
       "id": "reference-overlay",
       "name": "Reference overlay",
-      "use": "Places a reference picture, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups. Use the outline overlay when pictures show this exact design, and use the side-by-side matched render even with photos of different individuals (ignoring the overlay) to compare forms and close-ups by eye; for relative spans and curves across individuals, or curves missed by an overlay, use Shape comparison.",
+      "use": "Places a reference picture, a matched camera render and an outline overlay side by side, scaling evenly or aligning on two chosen spots with optional close-ups, and can draw inner lines traced on the picture over the clay from the same camera. Use the outline and traced lines when pictures show this exact design, and use the side-by-side matched render even with photos of different individuals (ignoring where overlays land) to compare forms and close-ups by eye; for relative spans and curves across individuals, or curves missed by an overlay, use Shape comparison.",
       "types": [
         "static-mesh",
         "skeletal-mesh"

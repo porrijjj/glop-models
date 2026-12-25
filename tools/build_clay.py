@@ -137,7 +137,7 @@ def once(pairs):
         if names.count(name) > 1:
             raise Unreadable(f'"{name}" is written twice in the same place. Rename or remove one.')
         if not name.strip():
-            raise Unreadable("Every part needs a name.")
+            raise Unreadable("Every entry needs a name.")
     return dict(pairs)
 
 

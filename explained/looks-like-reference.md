@@ -9,7 +9,7 @@ When this goes right, the main masses sit at the right width, height and balance
 ## How to compare clay with a picture
 
 - **Start with the big silhouette:** compare overall shape and part sizes across straight and angled views before looking at small ridges.
-- **Read landmarks and the curves between them:** follow where a beak tip, brow, collar or flipper sits relative to the lines connecting them.
+- **Read landmarks, curves and the forms between them:** follow where a beak tip, brow, collar or flipper sits relative to the lines connecting them, and inspect the planes and curves between landmarks (landmarks can all sit in the right place while the forms between them look wrong).
 - **Watch for hidden body edges:** hair, fur or loose clothing in a reference often covers the real edge of the body underneath.
 - **Pick the clearest picture for each feature:** no single view shows everything equally well.
 
