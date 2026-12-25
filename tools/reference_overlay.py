@@ -293,7 +293,11 @@ def line_up(args, parts, reference):
 
 def match(args, parts, size):
     parts = every_part(args, parts)
-    return find_camera(parts, *read_pair(args.marks, args.reference, parts, args.out, size[0]), size, (args.yaw, args.elevation, args.roll, args.fov), args.around)
+    found = find_camera(parts, *read_pair(args.marks, args.reference, parts, args.out, size[0]), size, (args.yaw, args.elevation, args.roll, args.fov), args.around)
+    beside = found.pop("beside")
+    if beside and not marks_of(args.marks, args.reference)[1].get("mirror"):
+        found["more"].append(f'To see this picture beside the clay there, add: --reference "{args.reference}" {beside}')
+    return found
 
 
 def line_up_options(ap, close="", several=False):

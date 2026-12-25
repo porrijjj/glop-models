@@ -286,7 +286,7 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
     """The camera, how well it fits, what may be wrong with the marks, how it was found, details to print, where it sees each mark, and the close-up to
     show when the points cover only a part. `points` are places on the model by name, `lines` the way and two pixels of each line, and `held` the yaw,
     elevation, roll and field of view set by hand, or None for each one to find. `close` is the pixel and height of a close-up set by hand. Without
-    points only the angles and the lens mean something."""
+    points only the angles and the lens mean something, and `beside` has the options that show the picture beside clay in turnaround_sheet.py."""
     places, count = np.array(list(points.values())).reshape(-1, 3), [sum(w == way for w, _ in lines[:i]) + 1 for i, (way, _) in enumerate(lines)]
     names = [*points, *(f"{WAYS[way]} {i}" for (way, _), i in zip(lines, count))]
     marks = " and ".join(f"{len(some)} {kind}{'s' * (len(some) > 1)}" for some, kind in ((points, "point"), (lines, "line")) if len(some))
@@ -423,6 +423,7 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
         if close:  # as deep as the marks
             show, tall = camera.place(close[:2], camera.project(search.middle[None], size)[0, 2], size), close[2] * meter
             here = side(camera, show)
+        spot = camera.project(np.reshape(show, (1, 3)), size)[0]
     if steady and not wrong:
         about.insert(0, steady)
     more = [f"Camera: --yaw {x[0]:g} --elevation {x[1]:g} --roll {x[2]:g} --fov {x[6]:g}. Pass these with --marks to keep this camera after editing the clay.",
@@ -431,4 +432,5 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
             (". (Not the camera's own yaw: in perspective, a place away from the picture's middle is seen from another side.)" if np.linalg.norm(aimed(camera, show)[:, 2] - camera.axes()[:, 2]) > 0.01 else "")]
     ends = [(np.array(ends), np.mean(ends, 0) + np.outer((-0.5, 0.5), np.diff(ends, axis=0)[0] + o * (2 ** 0.5, -2 ** 0.5))) for (_, ends), o in zip(lines, off[n:])]
     return dict(camera=camera, fitted=" ".join(fine), wrong=wrong, about=" ".join(about), more=more, around=around,
-                marks=dict(zip(points, np.stack([pixels, pixels + off[:n]], 1))), directions=dict(zip(names[n:], ends)))
+                marks=dict(zip(points, np.stack([pixels, pixels + off[:n]], 1))), directions=dict(zip(names[n:], ends)),
+                beside=f"--reference-around {spot[0]:.0f} {spot[1]:.0f} {tall / meter:.0f} --yaw {here[0]:g} --elevation {here[1]:g}" if tall else "")
