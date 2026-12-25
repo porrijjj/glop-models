@@ -449,7 +449,7 @@
     {
       "id": "turnaround-sheet",
       "name": "Turnaround sheet",
-      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath, flipped faces in red and optional per-part colors. Use it to inspect overall volume, symmetry, detail spots, face direction and where parts poke through each other.",
+      "use": "Renders the model from all sides, top, bottom, added angles or a close-up region at one scale, with silhouettes beneath, flipped faces in red, optional per-part colors, and optional side-by-side comparisons against earlier rounds or an original model in one shared frame. Use it to inspect overall volume, symmetry, detail spots, face direction, poke-throughs, and before-and-after changes across revisions.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
