@@ -13,9 +13,11 @@ Reading a turnaround sheet is like walking in a full circle around a statue with
 
 ![A close-up turnaround view highlights a flipped cheek patch and the inside of an open belly hole in bright red.](turnaround-flipped-closeup.png)
 
-## Good for volume, symmetry and close spots
+## Good for volume, symmetry, close spots and rounds
 
-Because every frame shares one scale, lopsided flippers, a sunken back or a flipped surface jump out right away. The whole sheet can also zoom in on one small region, like a scarf knot or flipper gap, to inspect tight forms from every side.
+Because every frame shares one scale, lopsided flippers, a sunken back or a flipped surface jump out right away. The sheet can also zoom in on one small region, like a scarf knot or flipper gap, to inspect tight forms from every side.
+
+Putting earlier rounds side by side with the latest clay in the same frame makes regressions easy to spot. Fixing one fault often softens or shifts something nearby that was already right, and seeing every version from the same camera at one scale shows at a glance what improved and what slipped.
 
 ## What a turnaround sheet leaves out
 
