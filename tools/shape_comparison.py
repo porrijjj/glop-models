@@ -43,7 +43,7 @@ from PIL import Image, ImageDraw
 from build_clay import known, numbers, opened
 from cross_sections import COLORS
 from model import Unreadable, bounds
-from picture import INK, PAPER, QUIET, TROUBLE, Camera, closeness, command, draw, font, in_rows, mark, on_paper, page, run, spare
+from picture import INK, PAPER, QUIET, SMOOTH, TROUBLE, Camera, closeness, command, draw, font, in_rows, mark, on_paper, page, pen_over, run, spare
 from reference_overlay import load
 
 TILT = 5       # degrees the camera of a picture can be off
@@ -343,19 +343,15 @@ def warped(shape, corner, zoom, size):
 
 def lines(picture, shapes, corner, zoom, thick):
     """Draw outlines and points on a picture, each shape in its color."""
-    big = Image.new("RGBA", (picture.width * 2, picture.height * 2))
-    pen = ImageDraw.Draw(big)
-
     def at(z):
         z = (np.asarray(z) - corner) * zoom
         return np.stack([z.real, z.imag], -1)
-    for color, shape in shapes:
-        if shape.line is not None:
-            pen.line([tuple(p) for p in at(shape.line) * 2], color, 2 * thick, "curve")
-        for x, y in at(list(shape.points.values())) * 2:
-            pen.ellipse([x - 9, y - 9, x + 9, y + 9], color, PAPER, 2)
-    big = big.resize(picture.size, Image.Resampling.BOX)
-    picture.paste(big, mask=big.getchannel("A"))
+    with pen_over(picture) as pen:
+        for color, shape in shapes:
+            if shape.line is not None:
+                pen.line([tuple(p) for p in at(shape.line) * SMOOTH], color, SMOOTH * thick, "curve")
+            for x, y in at(list(shape.points.values())) * SMOOTH:
+                pen.ellipse([x - 9, y - 9, x + 9, y + 9], color, PAPER, 2)
     return at
 
 

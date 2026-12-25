@@ -14,6 +14,11 @@ render to compare forms and close-ups by eye.
 A reference on a transparent background needs no --box unless the subject is cut off. Otherwise give the
 subject's left, top, right and bottom in pixels. The box can reach past the picture when the subject
 is cut off. With two spots the box is only needed to compare width and height.
+
+The outline says nothing about the forms inside it. Trace those on the reference (brow, lids, lips, nose wings) and pass the file
+with --lines. The same lines are drawn on the model, to compare by eye:
+
+    {"brow": [[412, 300], [430, 292], [455, 296]], "upper lip": [[420, 380], [446, 374], [470, 381]]}
 """
 import warnings
 from contextlib import contextmanager
@@ -21,12 +26,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+import build_clay
 from model import Unreadable, bounds
-from picture import PAPER, TROUBLE, Camera, command, draw, mark, on_paper, page, run
+from picture import PAPER, SMOOTH, TROUBLE, Camera, command, draw, mark, on_paper, page, pen_over, run
 
-OUTLINE, MISSING, SPOT = "#ff1f6b", "#1677d2", "#12a150"
+OUTLINE, MISSING, SPOT, LINE = "#ff1f6b", "#1677d2", "#12a150", "#00b4d8"
 TALL = 720
 
 
@@ -228,13 +234,38 @@ def close_area(around):
     return (x - tall / 2, y - tall / 2, x + tall / 2, y + tall / 2), f"Close-up around pixel {x:g} {y:g}, {tall:g} pixels tall."
 
 
+def read_lines(path):
+    """The lines traced on the reference, by name, in its pixels."""
+    lines = build_clay.opened(path)
+    if not isinstance(lines, dict) or not lines:
+        raise Unreadable(f'{path.name} needs named lines, like {{"brow": [[412, 300], [430, 292]]}}.')
+    for name, line in lines.items():
+        if not isinstance(line, list) or len(line) < 2:
+            raise Unreadable(f'"{name}" needs two or more points.')
+        lines[name] = np.array([build_clay.numbers(f'"{name}", point {i},', at, 2) for i, at in enumerate(line, 1)])
+    return lines
+
+
+def draw_lines(picture, lines):
+    """Draw lines on a picture, in its own pixels. Gives the names of those that lie wholly outside it."""
+    outside = []
+    with pen_over(picture) as pen:
+        for name, line in lines.items():
+            pen.line([tuple(p) for p in line * SMOOTH], LINE, 2 * SMOOTH)
+            seen = Image.new("1", picture.size)
+            ImageDraw.Draw(seen).line([tuple(p) for p in line], 1, 2)
+            if not seen.getbbox():
+                outside.append(name)
+    return outside
+
+
 def view(args):
     lens = f"field of view {args.fov:g}°" if args.fov else "no perspective"
     return f"Yaw {args.yaw:g}°, elevation {args.elevation:g}°, roll {args.roll:g}°, {lens}"
 
 
 def reference_overlay(args, parts):
-    reference = load(args.reference)
+    reference, lines = load(args.reference), read_lines(args.lines) if args.lines else {}
     found = line_up(args, parts, reference)
     camera, area, cut, cut_out = found.camera, found.area, found.cut, found.known is not None
     said = [found.fitted, found.sizes]
@@ -259,11 +290,15 @@ def reference_overlay(args, parts):
     else:
         shape = Image.fromarray(here * np.uint8(255))
         over.paste(OUTLINE, mask=Image.fromarray(np.asarray(shape.filter(ImageFilter.MaxFilter(5))) - np.asarray(shape.filter(ImageFilter.MinFilter(3)))))
-    pictures = [on_paper(photo), on_paper(model), over]
+    pictures, zoom = [on_paper(photo), on_paper(model), over], TALL / max(area[2] - area[0], area[3] - area[1])
+    if lines:
+        lines = {name: (line - area[:2]) * zoom for name, line in lines.items()}
+        _, outside = (draw_lines(picture, lines) for picture in pictures[:2])
+        notes.append("Lines traced on the reference are drawn at the same place on the model." + f" Outside this area: {', '.join(outside)}." * bool(outside))
     if args.spot:
         want, places = np.split(np.array(args.spot), [2], 1)
         for picture, spots in zip(pictures, (want, camera.project(places, reference.size)[:, :2], want)):
-            for spot in (spots - area[:2]) * over.height / (area[3] - area[1]):
+            for spot in (spots - area[:2]) * zoom:
                 mark(picture, spot[None], SPOT)
     sheet = page("Reference overlay", [*notes, view(args)], [list(zip(pictures, ("Reference", "Model", "Model over reference")))])
     return sheet, f"{args.out}: {' '.join(notes)}", True
@@ -272,4 +307,5 @@ def reference_overlay(args, parts):
 if __name__ == "__main__":
     ap = command(__doc__)
     line_up_options(ap)
+    ap.add_argument("--lines", type=Path, metavar="LINES.json", help="lines traced on the reference, in its pixels, to draw on the model too")
     run(reference_overlay, ap)
