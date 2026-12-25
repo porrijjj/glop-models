@@ -5,7 +5,7 @@ description = "What the tools in this folder need"
 requires-python = ">=3.12"
 dependencies = [
     "manifold3d>=3.5,<4",
-    "numpy>=2.0",
+    "numpy>=2.5.5",
     "pillow>=10.1",
 ]
 
