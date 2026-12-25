@@ -74,7 +74,7 @@ from PIL import Image
 from build_clay import curve, glb, known, numbers, opened, primitive, save
 from creases import normals_to_write
 from file_summary import misfits, textured
-from model import File, Part, Unreadable, facing, known_parts, unit
+from model import File, Part, Unreadable, facing, named, unit
 from picture import VIEWS, Camera, angle, draw, mark, on_paper, page, ruler, start
 from reference_overlay import SPOT
 from soft_clay import Clay, along, beside, between, blended, cast, gap, lifted, onto, sides, turned
@@ -91,20 +91,21 @@ SPIKE = 5          # how many times its width a stroke may move the clay. Farthe
 
 # Reading the source
 
-def load(path, names):
+def load(path, parts):
+    """The size of its numbers, and the strokes for each part of the model, by its number."""
     source = opened(path)
     if not isinstance(source, dict) or not isinstance(source.get("parts"), dict) or not source["parts"]:
         raise Unreadable('The source needs "parts", with at least one part of the model holding a list of strokes.')
     known("The source", source, ["unit", "parts"])
-    known_parts(source["parts"], names)
-    unit = numbers('"unit"', source.get("unit", 1), above=0)
+    unit, wanted = numbers('"unit"', source.get("unit", 1), above=0), {}
     for part, strokes in source["parts"].items():
-        if names.count(part) > 1:
-            raise Unreadable(f"The model has {names.count(part)} parts named {part}. Rename them so the strokes know which one is meant.")
+        number, *more = named([part], parts)
+        if more:
+            raise Unreadable(f"The model has {len(more) + 1} parts named {part}. Give strokes for one part at a time, and rename parts that share a name.")
         if not isinstance(strokes, list) or not strokes:
             raise Unreadable(f"{part} needs a list of one or more strokes. Add a stroke or remove the part.")
-        source["parts"][part] = [read_stroke(part, i, s, unit) for i, s in enumerate(strokes, 1)]
-    return unit, source["parts"]
+        wanted.setdefault(number, []).extend(read_stroke(part, i, s, unit) for i, s in enumerate(strokes, 1))
+    return unit, wanted
 
 
 def read_stroke(part, place, given, unit):
@@ -623,18 +624,18 @@ def brush_clay(model, source, out, picture=None):
     if model.exists() and out.exists() and model.samefile(out):
         raise Unreadable(f"--out would overwrite {model.name}, and the strokes would add up on the next run. Choose a different name.")
     file = File(model)
-    meters, wanted = load(source, [p.name for p in file.parts])
+    meters, wanted = load(source, file.parts)
     said, rows = [], []
 
     def say(place):
         """In the source's own numbers, ready to paste into it."""
         digits = 5 - int(np.ceil(np.log10(np.ptp(part.points, 0).max() / meters)))
         return json.dumps((np.round(np.asarray(place) / meters, digits) + 0.0).tolist())
-    for part in file.parts:
-        if part.name not in wanted:
+    for number, part in enumerate(file.parts):
+        if number not in wanted:
             continue
         confirm_plain(file, part)
-        strokes = wanted[part.name]
+        strokes = wanted[number]
         states, landed, anew = brush(part, strokes, say)
         put(file, part, states[-1])
         for s, (path, _, most, (was, left)) in zip(strokes, landed):

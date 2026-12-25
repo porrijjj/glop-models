@@ -5,7 +5,7 @@ This tool cuts through the clay like slicing a loaf of bread, opening up tight s
 ## Reading the cuts and colors
 
 - **Cut planes:** the first frame shows the model from the side with numbered lines marking where every slice passes through.
-- **One color per part:** each closed part fills cleanly on a uniform square grid, making wall thickness and gaps easy to read.
+- **One color per part:** each closed part fills cleanly on a uniform square grid, making wall thickness and gaps easy to read. Only parts that a slice passes through are listed.
 - **Dark overlap shading:** appears wherever two separate parts dig into each other.
 - **Empty pockets inside an outline:** mark real hollows or dips carved into the clay.
 - **Red rings:** a single red ring marks each opening where a surface fails to close.

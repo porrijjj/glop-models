@@ -6,6 +6,7 @@ import json
 import struct
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import combinations
 from os.path import commonprefix
 from pathlib import Path
 
@@ -33,6 +34,10 @@ class Part:
     normals: np.ndarray = None                     # (m, 3, 3), how the file shades every corner of every face. NaN where it does not say, 0 where that is no direction
     above: list = ()                               # (number, name) of every node it hangs under, from the top down to itself
     group: tuple = None                            # which of those is the part of the asset it belongs to, see `grouped`
+    path: tuple = ()                               # the names that lead to it: its file if there are several, its group and its own
+
+    def __post_init__(self):
+        self.path = self.path or (self.name,)
 
     @cached_property
     def places(self):
@@ -94,7 +99,8 @@ class File:
             raise e if isinstance(e, Unreadable) else Unreadable(f"{self.path.name} is damaged: {e!r}.") from None
         if not self.parts:
             raise Unreadable(f"{self.path.name} has no surface in it.")
-        grouped(self.parts)
+        for p in grouped(self.parts):
+            p.path = tuple(dict.fromkeys([p.group[1], p.name]))
 
     def _values(self, number):
         a = self.json["accessors"][number]
@@ -197,14 +203,15 @@ def spread(counts):
 
 
 def read(paths, only=()):
-    """Every part in the files, in order. `only` keeps those with these names, and everything in groups or files with these names."""
-    files, parts = [File(path) for path in paths], []  # with the names each goes by
-    for number, file in enumerate(files):
-        for p in file.parts:
-            parts.append((p, [*[file.path.stem] * (len(files) > 1), p.group[1], p.name]))
-            p.above = [(number, file.path.stem), *p.above] if len(files) > 1 else p.above
-    known_parts(only, list(dict.fromkeys(name for kind in zip(*(names for _, names in parts)) for name in kind)))
-    return grouped([p for p, names in parts if not only or not set(only).isdisjoint(names)])
+    """Every part in the files, in order. `only` keeps those that these words name, see `named`."""
+    files = [File(path) for path in paths]
+    parts = [p for file in files for p in file.parts]
+    if len(files) > 1:
+        for number, file in enumerate(files):
+            for p in file.parts:
+                p.above, p.path = [(number, file.path.stem), *p.above], (file.path.stem, *p.path)
+        grouped(parts)
+    return grouped([parts[n] for n in named(only, parts)]) if only else parts
 
 
 def grouped(parts):
@@ -213,6 +220,26 @@ def grouped(parts):
     for p in parts:
         p.group = p.above[min(shared, len(p.above) - 1)]
     return parts
+
+
+def named(words, parts):
+    """The numbers of the parts that these words name. A word is a file, a group or a part, or GROUP/PART where several groups have a part of that
+    name."""
+    ways, found = {}, set()  # all that can be said, and what each can mean: the whole path to it, and the parts there
+    for n, p in enumerate(parts):
+        for last in range(len(p.path)):
+            for count in range(last + 1):
+                for above in combinations(p.path[:last], count):
+                    ways.setdefault("/".join([*above, p.path[last]]), {}).setdefault("/".join(p.path[:last + 1]), []).append(n)
+    if missing := [word for word in words if word not in ways]:
+        plain = dict.fromkeys(p.path[k] for k in range(3) for p in parts if k < len(p.path))
+        known_parts(missing, dict.fromkeys(place for word in plain for place in (ways[word] if len(ways[word]) > 1 else [word])))
+    for word in words:
+        places = ways[word]
+        if len(places) > 1 and word not in places:
+            raise Unreadable(f"{word} is in several places. Say which one: {', '.join(places)}.")
+        found.update(places.get(word) or next(iter(places.values())))
+    return sorted(found)
 
 
 def known_parts(only, names):

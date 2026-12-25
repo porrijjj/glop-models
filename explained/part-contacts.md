@@ -7,7 +7,7 @@ Think of holding a magnifying glass up to the tightest spot where two parts meet
 - **Two views per pair:** every contact shows the two parts isolated up close, then sliced straight down on a uniform square grid.
 - **Colors and overlap:** the first named part is blue, the second is orange, and dark shading marks where clay overlaps.
 - **Red rings:** circle the narrowest gap, deepest overlap or open end so your eye lands right on the tightest spot.
-- **Up to eight spots per page:** a short summary at the top replaces a long list, showing how many pairs are close and which parts meet most. You can view later pages for the rest, or focus on specific parts to see only their pairs.
+- **Up to eight spots per page:** a short summary at the top replaces a long list, showing how many pairs are close and which parts meet most. You can view later pages for the rest, or focus on specific parts to see only their pairs. A model with hundreds of shapes (such as hair) takes a few minutes; naming only the parts you need with `--only` makes it quick.
 
 ![The turnaround sheet's per-part color view makes spots where the body pokes through the scarf stand out at a glance.](contacts-colors.png)
 

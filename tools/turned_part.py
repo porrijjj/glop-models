@@ -6,11 +6,11 @@ python turned_part.py MODEL.glb --turn Body Hair --pin 0 1.46 0 x --end 0 1.7 0 
 
 Preview only: no model file is written, and whether a cut is right is for you to decide against the reference.
 
---turn and --against take part, group or file names (write GROUP/PART when two groups share a part name). Name every
-part that moves together, such as a hand with its arm; unnamed parts stay still.
+Name a part, group or file, or GROUP/PART where several groups have that part. After --turn or --against, name every part
+that moves together, such as a hand with its arm; unnamed parts stay still.
 
 --pin sets the turning axis in the easiest form:
-  NAME          a round part (pin, disc, shaft or ring); its axis is found from its shape
+  NAME          a round, straight part (pin, disc, shaft or ring); its axis is found from its shape
   X Y Z x       a point on the pin (from turnaround_sheet.py --ruler) and axis x, y or z
   X Y Z X Y Z   two points along an angled pin
   NAME x        the center of any part (such as a ball) and axis x, y or z
@@ -21,17 +21,22 @@ model's right around z. Between two points, positive angles turn clockwise looki
 not only at the ones drawn.
 
 What counts: clay that is free at rest and enters clay that is free at rest. A shaft in its socket or a ball turning in
-place only fills what it filled before, so it is not told, and how deep a cut is counts from there. A buried flat end that
-comes out into the open is told too.
+place only fills what it filled before, so it is not told, and how deep a cut is counts from there. Each line is two parts
+turning one way. It says where the cut starts, and how deep it is and where at the angle where they share the most clay.
+Two parts can cut at more than one place, so these can be different places.
+
+A flat end that is buried at rest and comes out into the open is told too, for each end. All parts that turn differently
+bury it together, such as two halves of a socket. The line names the one that covers most of it.
 
 --end only draws a rough bend of one continuous surface (such as an arm on a body or a head on a neck), beside rest.
 Nothing is measured, as a real skeleton and skin bend differently. Put --pin in the joint center and --end at the far
 end of what moves. List the bending body first after --turn; parts listed after it (hair, sleeve) follow the nearest clay.
 
 Limits (what it misses):
-  - cuts thinner than the two sizes named on the page: one between the angles drawn, and one beside clay that overlaps
-    at rest
-  - a buried end that shows for less than a degree on the way
+  - cuts thinner than the two sizes named on the page: one between the angles drawn, and one beside clay that overlaps or
+    touches at rest
+  - a buried end that is thinner than the size named there, rounded, or in the open for less than a degree on the way
+  - a second place where the same two parts cut, if it is neither the first nor the deepest at that angle
   - a part cutting into itself or into another part turning with it
   - a gap opening without a flat end showing (such as a rounded end leaving a hollow socket; watch the pictures)
   - yielding cloth or hair: cloth stays stiff, so a leg can pass through a skirt that would swing with it
@@ -45,8 +50,8 @@ from manifold3d import Manifold, OpType
 from PIL import ImageDraw
 
 from cross_sections import COLORS
-from model import Unreadable, bounds, facing, joined, known_parts, spread, unit
-from part_contacts import close_ups, contact, corners, ends, measurable, nearest_face
+from model import Unreadable, bounds, facing, joined, named, spread, unit
+from part_contacts import apart, close_ups, contact, corners, ends, inside, measurable, nearest_face, not_measured, placed, titles
 from picture import INK, LIGHT, PAPER, TROUBLE, Camera, close, close_up, closeness, command, draw, draw_all, in_rows, length, on_paper, page, ruler, run
 from soft_clay import gap, sides
 from surface import EXACT
@@ -87,7 +92,13 @@ def round_axis(part):
     side = np.linalg.norm(np.cross(out, way), axis=1) > 0.3
     if area[side & (off < far * np.sin(np.radians(ROUND)))].sum() <= 0.65 * area[side].sum():
         return None
-    return center + size * place, None if left[1] < 5e-3 else way * np.sign(way[np.abs(way).argmax()])
+    place = center + size * place
+    if left[1] < 5e-3:
+        return place, None
+    # A plate that is a little curved is round too, around a line far beside it. The line of a ring or hook goes through its own box.
+    low, high = np.reshape([points[np.unique(faces)].min(0), points[np.unique(faces)].max(0)], (2, 3)) + np.outer([-0.02, 0.02], [size] * 3)
+    into, out = np.sort((np.stack([low, high]) - place) / np.where(way, way, 1e-300), 0)
+    return (place, way * np.sign(way[np.abs(way).argmax()])) if into.max() <= out.min() else None
 
 
 @dataclass
@@ -107,7 +118,7 @@ class Pin:
         return np.column_stack([turn, self.place - turn @ self.place])
 
 
-def find_pin(words, parts, named):
+def find_pin(words, parts):
     """What --pin says: a round part, a part and an axis, a place and an axis, or two places."""
     *rest, last = words
     way = np.eye(3)["xyz".index(last)] if last in ("x", "y", "z") and rest else None
@@ -124,7 +135,7 @@ def find_pin(words, parts, named):
         return Pin((start + end) / 2, unit(end - start))
     if numbers or len(words if way is None else rest) != 1:
         raise Unreadable("Say --pin as the name of a round part, as X Y Z and the axis x, y or z, or as two places on the pin: X Y Z X Y Z.")
-    some = named(words[:1])
+    some = named(words[:1], parts)
     if way is not None:
         return Pin(np.mean(bounds([parts[n] for n in some]), 0), way)
     if len(some) > 1:
@@ -220,7 +231,8 @@ class Rings:
         return ring[keep], at[keep], ends[keep]
 
     def meet(self, one, two, way, far):
-        """How the shared clay grows as one part turns against the other: the first angle, the angle where they share most, or None if they never meet."""
+        """How the shared clay grows as one part turns against the other: the first angle, the place where the second one is met there, and the angle
+        where they share most, or None if they never meet."""
         low, high = (np.searchsorted(two[0], one[0], side) for side in ("left", "right"))
         a, b = spread(high - low)
         b += low[a]
@@ -233,11 +245,13 @@ class Rings:
         long, out = np.sort([one[2][a] - one[1][a], two[2][b] - two[1][b]], 0), one[0][a] % self.wide + 0.5
         # On every circle it grows evenly, stays until the shorter one is through, and shrinks again.
         bends, much = np.r_[start, start + long[0], start + long[1], start + long.sum(0)], np.r_[out, -out, -out, out]
-        angles = np.linspace(0, far, 721)
-        after = np.searchsorted(angles, bends)
-        rate, held = (np.cumsum(np.bincount(after, v, len(angles) + 1))[:-1] for v in (much, much * bends))
-        shared = rate * angles - held
-        return start.min(), angles[(shared > 0.999 * shared.max()).argmax()]
+        order = np.argsort(bends)
+        bends, much = np.minimum(bends[order], far), much[order]
+        shared = np.cumsum(much) * bends - np.cumsum(much * bends)
+        k = start.argmin()
+        (level, circle), turn = divmod(one[0][a[k]], self.wide), two[1 if way > 0 else 2][b[k]]
+        place = np.array([(circle + 0.5) * np.cos(turn), (circle + 0.5) * np.sin(turn), level + 0.5])
+        return start[k], self.pin.place + self.axes @ place * self.cell, bends[(shared > 0.999 * shared.max()).argmax()]
 
 
 def counted(ring, at, change):
@@ -249,11 +263,11 @@ def counted(ring, at, change):
     return ring, at, count[1:] - np.repeat(count[starts], np.diff(starts, append=len(ring))), np.roll(first, -1)
 
 
-def bent(parts, named, pin, end):
+def bent(parts, words, pin, end):
     """How much of a turn every point of these parts makes when only the clay from the pin out to `end` turns: all of it beyond a ball around the
     pin, none on the other side, and evenly more and more in between."""
-    for count in range(1, len(named) + 1):  # a head that ends at the neck only bends together with the body named next
-        solids = [solid for n in dict.fromkeys(sum(named[:count], [])) if (solid := measurable(parts[n])[0]) is not None]
+    for count in range(1, len(words) + 1):  # a head that ends at the neck only bends together with the body named next
+        solids = [solid for n in named(words[:count], parts) if (solid := measurable(parts[n])[0]) is not None]
         if not solids:
             continue
         clay = Manifold.batch_boolean(solids, OpType.Add)
@@ -274,7 +288,7 @@ def bent(parts, named, pin, end):
                 much[soft] = still / (still + free)
                 faces = faces[main[faces].all(1)]
                 found = {}
-                for n in dict.fromkeys(sum(named, [])):
+                for n in named(words, parts):
                     # Every point goes along with the nearest place on this clay, by how much its three corners turn.
                     spots, face = nearest_face(parts[n].points, points[faces])
                     a, b, c = points[faces[face]].transpose(1, 0, 2)
@@ -291,28 +305,19 @@ class Move:
     """Parts and what turns them."""
 
     def __init__(self, args, parts):
-        names = [(p.name, p.group[1], f"{p.group[1]}/{p.name}") for p in parts]
-
-        def named(words):
-            known_parts(words, list(dict.fromkeys(name for kind in zip(*names) for name in kind[:len(parts)])))
-            return [n for n, some in enumerate(names) if not set(words).isdisjoint(some)]
         self.parts, self.way = parts, np.zeros(len(parts), int)
-        self.way[named(args.turn)] = 1
-        if (self.way[against := named(args.against)] > 0).any():
-            raise Unreadable(f"{names[next(n for n in against if self.way[n] > 0)][0]} is named after both --turn and --against. Name it once.")
-        self.way[against] = -1
-        self.hidden = named(args.hide)
-
-        def pinned(words):
-            """Two arms can both have a disc of this name. The one that turns is meant."""
-            some = named(words)
-            return [n for n in some if self.way[n]] or some
-        self.pin = find_pin(args.pin, parts, pinned)
+        self.way[named(args.turn, parts)] = 1
+        for n in named(args.against, parts):
+            if self.way[n] > 0:
+                raise Unreadable(f"{parts[n].name} is named after both --turn and --against. Name it once.")
+            self.way[n] = -1
+        self.hidden = named(args.hide, parts)
+        self.pin = find_pin(args.pin, parts)
         self.share = {}
         if args.end:
             if args.against:
                 raise Unreadable("--end bends one side of the clay, so it cannot be used with --against.")
-            self.share = bent(parts, [named([word]) for word in args.turn], self.pin, np.array(args.end))
+            self.share = bent(parts, args.turn, self.pin, np.array(args.end))
         self.colors = [STILL if not way or not np.max(self.share.get(n, 1)) else COLORS[0] if way > 0 else COLORS[1] for n, way in enumerate(self.way)]
         turns = {n: np.broadcast_to(self.share.get(n, 1), len(parts[n].points)) > 0 for n in np.flatnonzero(self.way)}
         self.moving = [(n, np.unique(parts[n].faces[some[parts[n].faces].any(1)])) for n, some in turns.items()]
@@ -334,46 +339,48 @@ class Move:
 
 @dataclass
 class Place:
-    """Where two parts cut in, or a buried end comes out, on the way in one direction. `spots` are the two ends of it and where to look."""
+    """Where two parts cut in, or a buried end of the first comes out, on the way in one direction."""
     pair: tuple
     cuts: bool
     first: float  # degrees
     most: float
-    sure: bool  # the first angle is exact, as nothing overlapped at rest
     far: float
-    spots: tuple
+    spots: tuple  # at `most`: the two ends of it and where to look
+    sure: bool = False  # the first angle is exact, as they were apart at rest
+    start: np.ndarray = None  # at `first`
 
 
-def outside(spots, clay):
-    """Which of these spots are not inside the clay."""
-    past = clay.bounding_box()[3] + 1
-    hits = [clay.ray_cast((x, y, z), (past, y, z)) for x, y, z in spots]
-    return spots[[not hit or hit[0].normal[0] <= 0 for hit in hits]]
-
-
-def comes_out(move, solids, n, other, ways):
-    """Every flat end of part `n` that is buried in the other part at rest and comes into the open on the way: the first angle, the last, how far
-    from the other part it is there, and where."""
-    way = move.way[n] - move.way[other]
-    beside = [solids[other], *(solids[k] for k in solids if k not in (n, other) and move.way[k] == move.way[other])]
-    for spots, *_ in ends(solids[n]):
-        if len(outside(spots, solids[other])):
+def comes_out(move, solids, n, end, cell):
+    """Every flat end of part `n` that is buried at rest in the parts that turn differently, all together, and comes into the open on the way."""
+    along, others = ([k for k in solids if k != n and (move.way[k] == move.way[n]) == same] for same in (True, False))
+    turns = {k: move.way[n] - move.way[k] for k in others}
+    for spots, ways, _ in ends(solids[n], BESIDE * cell) if others else ():
+        hair = ways * EXACT * move.size * 4
+        for k in along:  # what goes along covers its spots all the way
+            left = ~inside(spots + hair, solids[k])
+            spots, hair = spots[left], hair[left]
+        spots = spots + hair
+        over = {k: inside(spots, solids[k]) & inside(spots - 2 * hair, solids[k]) for k in others}  # not only right against it
+        if not len(spots) or not np.any(list(over.values()), 0).all():
             continue
+        around = sorted((k for k in others if over[k].any()), key=lambda k: -over[k].sum())
 
         def free(degrees):
             """The spots of this end that are in the open there."""
-            left = move.pin.turn(spots, way * degrees)
-            for clay in beside:
-                left = outside(left, clay) if len(left) else left
-            return left
-        for end in ways:
-            out = [angle for angle in np.linspace(0, end, int(np.ceil(abs(end))) + 1) if len(free(angle))]
-            if out:
-                here = free(out[-1])
-                there = nearest_face(here, corners(solids[other]))[0]
-                far = np.linalg.norm(here - there, axis=1)
-                k = far.argmax()
-                yield out[0], out[-1], False, far[k], tuple(move.pin.turn(v, move.way[other] * out[-1]) for v in (here[[k]], there[[k]], here))
+            left = np.arange(len(spots))
+            for k in dict.fromkeys([*around, *others]):
+                left = left[~inside(move.pin.turn(spots[left], turns[k] * degrees), solids[k])] if len(left) else left
+            return spots[left]
+        out = [angle for angle in np.linspace(0, end, int(np.ceil(abs(end))) + 1)[1:] if len(free(angle))]
+        if out:
+            here, theirs = move.pin.turn(free(out[-1]), move.way[n] * out[-1]), []
+            for k in around:
+                there = nearest_face(move.pin.turn(here, -move.way[k] * out[-1]), corners(solids[k]))[0]
+                theirs.append(move.pin.turn(there, move.way[k] * out[-1]))
+            far = np.linalg.norm(np.array(theirs) - here, axis=2)
+            k = far.min(0).argmax()
+            if far[:, k].min() > cell:
+                yield Place((n, around[0]), False, out[0], out[-1], far[:, k].min(), (here[[k]], theirs[far[:, k].argmin()][[k]], here))
 
 
 def measured(move, stops):
@@ -390,58 +397,61 @@ def measured(move, stops):
             else:
                 solids[n] = solid
     arcs = {n: rings.arcs(solid) for n, solid in solids.items()}
-    ways = [end for end in (max(stops), min(stops)) if end]
+    farthest = [end for end in (max(stops), min(stops)) if end]
     for one, two in product(solids, repeat=2):
         turn = move.way[one] - move.way[two]  # how one moves as seen from the other
-        if not turn or (-abs(move.way[one]), -move.way[one]) > (-abs(move.way[two]), -move.way[two]):
+        if turn <= 0:
             continue
         a, b, on_a, on_b = solids[one], solids[two], arcs[one], arcs[two]
-        buried = not (a ^ b).is_empty()
+        buried, never = a.min_gap(b, 2 * EXACT * move.size) <= EXACT * move.size, True  # what only touches is a joint too
         if buried:
             a, b, on_a, on_b = a - b, b - a, rings.without(on_a, on_b), rings.without(on_b, on_a)
 
-        def cuts(degrees):
-            """Whether the free clay of both overlaps there by more than rounding."""
-            both = a.transform(pin.matrix(turn * degrees)) ^ b
-            return both.volume() > EXACT * move.size * both.surface_area()
+        def both(degrees):
+            """The free clay that both share there."""
+            return a.transform(pin.matrix(turn * degrees)) ^ b
 
-        def shared(degrees):
-            """How the free clay of both meets there, in place, or None if it is not near."""
-            if met := contact(a.transform(pin.matrix(turn * degrees)), b, cell):
-                far, here, there, _, rim = met
-                return far, *(pin.turn(np.atleast_2d(spot), move.way[two] * degrees) for spot in (here, there, rim))
-        told = []
-        for end in ways:
-            if met := rings.meet(on_a, on_b, turn * end, min(np.radians(abs(turn * end)), TURN)):
-                first, most = np.degrees(met) / abs(turn) * np.sign(end)
-            else:  # what is too narrow for the circles still shows at the angles drawn
-                deep = {stop: -met[0] for stop in stops if stop * end > 0 and cuts(stop) and (met := shared(stop))}
-                first = most = max(deep, key=deep.get, default=None)
-                if first is None or deep[first] <= BESIDE * cell * buried:
+        def cuts(degrees):
+            """Whether that is more than rounding."""
+            clay = both(degrees)
+            return clay.volume() > EXACT * move.size * clay.surface_area()
+
+        def deepest(degrees):
+            """How deep the free clay of one is in the other there, and the spots for it in place."""
+            far, *spots, _, rim = contact(a.transform(pin.matrix(turn * degrees)), b, cell)
+            return max(-far, 0), tuple(pin.turn(np.atleast_2d(spot), move.way[two] * degrees) for spot in (*spots, rim))
+        for end in farthest:
+            start = None
+            if met := rings.meet(on_a, on_b, end, min(np.radians(abs(turn * end)), TURN)):
+                first, most = np.degrees([met[0], met[2]]) / turn * np.sign(end)
+                start = met[1]
+                if not cuts(most):  # they only touch
                     continue
-            if (met := shared(most)) and met[0] < 0:
-                free = first if buried else 0.0  # what is free at rest first touches somewhere before the angle found, so halve the way to it
-                while abs(first - free) > CLOSELY:
-                    middle = (free + first) / 2
-                    free, first = (free, middle) if cuts(middle) else (middle, first)
-                told.append(Place((one, two), True, first, most, not buried, -met[0], met[1:]))
-        for n, other in ((one, two), (two, one)) if buried else ():
-            told += [Place((one, two), False, *came) for came in comes_out(move, solids, n, other, ways) if came[3] > cell]
-        best = {}
-        for place in sorted(told, key=lambda p: p.far):
-            best[place.cuts, place.first > 0] = place
-        found += best.values()
-        if not told and not buried:
+                far, spots = deepest(most)
+            else:  # what is too narrow for the circles still shows at the angles drawn
+                shown = [(*deepest(stop), stop) for stop in stops if stop * end > 0 and cuts(stop)]
+                far, spots, most = max(shown, key=lambda s: s[0], default=(0, None, 0))
+                first = most
+                if not shown or far <= BESIDE * cell * buried:
+                    continue
+            free, never = first if buried else 0.0, False  # what is free at rest first touches somewhere before the angle found, so halve the way to it
+            while abs(first - free) > CLOSELY:
+                middle = (free + first) / 2
+                free, first = (free, middle) if cuts(middle) else (middle, first)
+            if not buried and (pieces := both(first).decompose()):
+                start = np.reshape(max(pieces, key=lambda piece: piece.volume()).bounding_box(), (2, 3)).mean(0)
+            found.append(Place((one, two), True, first, most, far, spots, not buried, None if start is None else pin.turn(start[None], move.way[two] * first)[0]))
+        if never and not buried:
             for stop in stops:
                 clay = a.transform(pin.matrix(turn * stop))
                 (low, high), (start, end) = (np.reshape(solid.bounding_box(), (2, 3)) for solid in (clay, b))
-                if (np.maximum(low - end, start - high) < closest[0]).all() and (near := clay.min_gap(b, closest[0])) < closest[0]:
-                    if a.min_gap(b, closest[0]) > EXACT * move.size:  # what touches at rest is a joint, not a near miss
-                        closest = near, stop, (one, two)
+                if (np.maximum(low - end, start - high) < closest[0]).all() and (near := apart(clay, b, closest[0])) < closest[0]:
+                    closest = near, stop, (one, two)
+    found += [place for n in solids for end in farthest for place in comes_out(move, solids, n, end, cell)]
     return sorted(found, key=lambda p: (not p.cuts, -p.far)), solids, broken, closest
 
 
-def ways(way):
+def end_on(way):
     """The view from which the pin points straight at the camera."""
     up = float(np.degrees(np.arcsin(np.clip(way[1], -1, 1))))
     return (0.0 if abs(up) > 89.9 else round(float(np.degrees(np.arctan2(way[0], way[2]))), 1) % 360), round(up, 1) + 0.0
@@ -461,7 +471,7 @@ def best_views(move, parts, drawn, center, tall):
         seen[view] = (moving > over).sum() / max(np.isfinite(moving).sum(), 1)
         return (moving > over).sum() * (1 + 0.1 * Camera(*view).axes()[2, 2])  # of two views as good, the one nearer the front
     beside = [(yaw, up) for up in (15, -20, 45) for yaw in range(0 if up == 15 else 45, 360, 45 if up == 15 else 90) if abs(Camera(yaw, up).axes()[:, 2] @ move.pin.way) < 0.8]
-    views = [max(some, key=shown) for some in ([ways(move.pin.way), ways(-move.pin.way)], beside)]
+    views = [max(some, key=shown) for some in ([end_on(move.pin.way), end_on(-move.pin.way)], beside)]
     if seen[views[1]] > 1 / 3 or not still:
         return views, None
     moving = near(turning, views[1])
@@ -489,11 +499,7 @@ def turned_part(args, parts):
 
     def degrees(turn):
         return f"{round(turn, 1) + 0.0:g}°"
-    names = [p.name if p.name == p.group[1] else f"{p.group[1]} ({p.name})" for p in parts]
-    digits = max(0, 3 - int(np.floor(np.log10(np.ptp(bounds(parts), 0).max()))))
-
-    def place(spot):
-        return " ".join(f"{round(x, digits) + 0.0:.{digits}f}" for x in spot)
+    names, place = titles(parts), placed(parts)
 
     # The whole move, a row for every view, with every angle that was asked for.
     poses = {stop: move.at(stop) for stop in stops}
@@ -519,12 +525,14 @@ def turned_part(args, parts):
     words = []
     for number, p in enumerate(found, 1):
         both, (here, there, rim) = " + ".join(names[n] for n in p.pair), p.spots
-        first, most, far = degrees(p.first), degrees(p.most), length(p.far, 2)
-        first = f"{p.first:.2f}°" if p.sure else f"about {first}"
-        said = f"cuts in at {most}, {far} deep" if p.first == p.most else f"starts cutting at {first}, most at {most}, {far} deep"
+        first, most, far = f"{p.first:.2f}°" if p.sure else f"about {degrees(p.first)}", degrees(p.most), length(p.far, 2)
         if not p.cuts:
             said = f"a buried end comes out at {first}, {far} out at {most}"
-        words.append(f"{number}. {both}: {said}, near {place(here[0])}")
+        elif p.first == p.most:
+            said = f"cuts in at {most}, {far} deep"
+        else:
+            said = f"starts cutting at {first} near {place(p.start)}, most at {most}, {far} deep"
+        words.append(f"{number}. {both}: {said} near {place(here[0])}")
         if number <= DRAWN:
             tint, rest, turned = [move.colors[n] for n in p.pair], move.at(0, p.pair), move.at(p.most, p.pair)
             after, cut, camera, squares = close_ups(turned, (-p.far if p.cuts else p.far, here[0], there[0], 0, rim), 2 * move.size, tint, CLOSE)
@@ -533,15 +541,16 @@ def turned_part(args, parts):
 
     along = "xyz"[np.abs(move.pin.way).argmax()] if np.abs(move.pin.way).max() > 1 - 1e-6 else " ".join(f"{x:.3f}" for x in move.pin.way)
     facts = [f"Turned around the line through {place(move.pin.place)} along {along}, drawn as a line or a cross. "
-             f"Seen from {Camera(*ways(move.pin.way)).label}, positive angles turn blue counterclockwise. "
+             f"Seen from {Camera(*end_on(move.pin.way)).label}, positive angles turn blue counterclockwise. "
              f"Blue turns{', orange turns the opposite way by the same angle,' if args.against else ''} and gray stays still."]
     if args.end:
         facts.append(("Rough bend, only to look at. Nothing was measured, and a real skeleton and skin bend differently.", TROUBLE))
     else:
         fine, wide = (length(n * move.size / FINE, 2) for n in (1, BESIDE))
-        limit = f"Cuts thinner than {fine} can be missed between the angles drawn, and thinner than {wide} beside clay that overlaps at rest."
+        limit = (f"Cuts thinner than {fine} can be missed between the angles drawn, as can cuts beside clay that overlaps or touches at rest and buried ends that "
+                 f"are thinner than {wide}.")
         if broken:
-            facts.append((f"Not measured (open or broken surface): {', '.join(names[n] for n in broken)}. See file_summary.py.", TROUBLE))
+            facts.append(not_measured([names[n] for n in broken]))
         if found:
             facts.append(f"{len(found)} {'place' if len(found) == 1 else 'places'} where parts cut in deeper than at rest, or a buried end comes out, deepest cut first. "
                          f"The angle where a cut starts is exact to {CLOSELY}°, except where it says about. "
@@ -553,10 +562,9 @@ def turned_part(args, parts):
             facts.append("Nothing else is within reach on the way.")
     far, stop, pair = closest
     if pair:
-        apart = f"{length(far, 2)} apart" if far > EXACT * move.size else "touching"
-        facts.append(f"Closest parts that never cut in, at the angles drawn: {' + '.join(names[n] for n in pair)} ({apart} at {degrees(stop)}).")
+        facts.append(f"Closest parts that never cut in, at the angles drawn: {' + '.join(names[n] for n in pair)} ({length(far, 2)} apart at {degrees(stop)}).")
     if over is not None:
-        facts.append((f"Most of what turns is hidden. Add --hide \"{parts[over].name}\" to leave that out of the pictures. It is still measured.", TROUBLE))
+        facts.append((f"Most of what turns is hidden. Add --hide \"{'/'.join(parts[over].path)}\" to leave that out of the pictures. It is still measured.", TROUBLE))
     if words:
         facts.append(f"{f'The first {DRAWN} places are shown with only their' if len(words) > DRAWN else 'Each place is shown with only its'} two parts: at rest, turned, and sliced straight down. Dark shading marks where both overlap. "
                      "A red ring on untouched clay points to a spot hidden behind it." + " The printed text lists every place." * (len(words) > DRAWN))

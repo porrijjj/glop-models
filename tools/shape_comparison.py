@@ -17,14 +17,16 @@ relative distances and outline curves.
   points    On the model, [across, down, "sheet.png"] (a pixel from the top-left corner of any clay sheet saved by our tools)
             or [x, y, z] in meters. In a picture, [across, down] pixels (or [across, down, "match.png"] off a saved overlay).
             A picture can omit hidden points, except those used in "base" or "outline".
-  base      Two points aligned across every picture. Every distance is shown as a share of the span between them. Pick two
-            firm points far apart on the same solid form, away from any feature you doubt.
+  base      Two points aligned across every picture. Every distance is shown as a share of the span between them. Choose two
+            firm points about as far apart as the longest distance you compare, on the same solid form and away from any
+            feature you doubt (a much shorter base widens the margin so even large differences cannot be clear).
   pairs     Pairs of points to compare, like [["crown", "chin"]]. Leave out to compare every pair.
   outline   Points where the compared outline starts and ends. Add a point between them if it wraps the wrong way around.
             Start and end well past the curves you want to inspect. Leave out to compare distances only.
   pictures  "file" is looked for beside the marks file. "mirror": true turns a mirror image back, or a
             picture taken from the other side. Its pixels stay those of the file. "off" is the mark margin in pixels
-            (defaults to 1% of the widest point span).
+            (defaults to 1% of the widest point span; a larger picture alone does not shrink it, so exact marks and a
+            smaller "off" are what narrow it).
             A picture on a transparent background uses its own silhouette. For any other, trace solid form (not loose hair) in
             "outline": about 20 pixels or more in order, closer together on tight curves, at least 150 pixels long in all.
 
@@ -60,6 +62,7 @@ LEAST = 8      # degrees. Smaller differences are not circled, as tracing alone 
 MOST = 4       # circles
 PIXELS = 150   # of outline in a picture. With fewer, pixel stairs alone can make circles
 WIDE = 340
+UNSURE = "if the marks are right"  # what a distance adds when the model lies beside every picture and only the margins of the marks reach over
 
 
 @dataclass
@@ -361,12 +364,15 @@ def distances(views, others, marks, wide, several):
         low, high = min(t[0] for _, t in there), max(t[0] for _, t in there)
         clear = "Longer" if here[1] > max(t[2] for _, t in there) else "Shorter" if here[2] < min(t[1] for _, t in there) else ""
         like = round(low, 2) <= round(here[0], 2) <= round(high, 2)
-        verdict = f"{clear} than {'every' if several else 'the'} picture" if clear else ("In the pictures' range" if several else "Near the picture") if like else "Too close to tell"
+        verdict = (f"{clear} than {'every' if several else 'the'} picture" if clear else ("In the pictures' range" if several else "Near the picture") if like else
+                   f"{'Longer' if here[0] > high else 'Shorter'}, {UNSURE}")
         shares = f"model {here[0]:.0%}, picture{several} {low:.0%}" + (f" to {high:.0%}" if f"{low:.0%}" != f"{high:.0%}" else "")
         rows.append((" to ".join(pair), f"{verdict}: {shares}", bool(clear), np.log(np.maximum([(low + high) / 2, *here, *np.ravel([t for _, t in there])], 1e-3)), [INK, *[c for c, _ in there]]))
         said.append(f"{' to '.join(pair)}: {shares}. {verdict}.")
     if not rows:
         return None, []
+    if any(UNSURE in line for line in said):
+        said.append(f'"{UNSURE[0].upper()}{UNSURE[1:]}" means the marks are not exact enough to be sure. Mark those points more closely, give the picture a smaller "off", or choose a longer "base".')
     tall, half = 58, wide / 2 - 20
     sheet = Image.new("RGB", (wide, 34 + tall * len(rows)), PAPER)
     pen, reach = ImageDraw.Draw(sheet), np.clip(1.05 * max(np.abs(at - at[0]).max() for *_, at, _ in rows), 0.1, 1)
