@@ -19,7 +19,7 @@ Put one **Reference set** tag in `tags` in `asset.json` (required before Blockou
 
 ## Gather images
 
-1. **Cover parts and joins.** Collect sharp views for each part that looks or moves differently, showing joins, openings and fittings clearly, plus a bare view without clothes, hair or fur when available. Prefer plain standing or resting side, front and back views over motion shots (moving or turned shots are fine when noted). Never refuse a supplied picture that is too small for how close the camera gets; tell the user and note what it settles and what is a guess.
+1. **Cover parts and joins.** Collect sharp views for each distinct part, showing joins, openings and fittings, plus a bare view without clothes, hair or fur when available. Prefer plain standing or resting side, front and back views over motion shots (moving or turned shots are fine when noted). Never refuse a supplied picture that is too small for how close the camera gets; tell the user and note what it settles and what is a guess.
 2. **Label each image's use:**
    - **Vibe:** style and mood only; never sets proportions.
    - **Generation:** inputs passed to an image generator.
@@ -54,10 +54,10 @@ A review must be independent: the reviewer neither gathered nor edited the image
 - Compare every crop, generated or edited view against user originals (crops match, user wins), trace one-sided features by the subject's own left and right, and compare generated real subjects with real photos.
 - Do `asset.json` (`tools`, `sources`) and `notes.md` (roles, conflicts, leads, guesses) match the pictures? A wrong description is a fault, never a guess; setting a picture aside on purpose is fine unless too little remains.
 
-Require changes when a fault would make a maker model the wrong shape or invent one; put minor slips in the review text. For each fault, record the picture, place, error, clay impact, whether `notes.md` covers it, and the smallest fix. After a revision, inspect new pictures first, then read the earlier review and confirm every named fault is gone.
+Require changes when a fault would make a maker model the wrong shape or invent one; put minor slips in review text. For each fault, record picture, place, error, clay impact, whether `notes.md` covers it, and smallest fix. After a revision, inspect new pictures first, then read the earlier review and confirm every named fault is gone.
 
 ## Landmarks and matching
 
-1. **Trace named landmarks.** Name firm points (nose tip, chin, eye corners) and lines (jaw, brow, eye socket, cheek), trace them on the reference and the model, and compare how the lines curve, not only where points land. Use `tools/shape_comparison.py` for relative distances and outer outline curves between two points.
-2. **Match angled cameras.** For **Angled views**, angled **Single views** or **Unrelated views** side-by-sides, adjust `--yaw`, `--elevation`, `--roll`, `--fov` and two `--spot` pairs in `tools/reference_overlay.py` until firm landmarks spread across width, height and depth meet (never ear tips, fur edges or eyelids), or use any other camera matching. Leave any doubtful feature out of the fit, and hold one photo or a few points out to confirm it.
+1. **Trace named landmarks.** Name firm points (nose tip, chin, eye corners) and inner lines (jaw, brow, eye socket and slant, cheek, nose bridge, lips, nostril wings, ear, hairline); landmarks can fit while forms and lines between them fail. Trace inner lines on the picture and overlay them on clay from the same camera with `tools/reference_overlay.py --lines FILE`; use `tools/shape_comparison.py` for relative spans and outer outline curves.
+2. **Match angled cameras.** For **Angled views**, angled **Single views** or **Unrelated views** side-by-sides, adjust `--yaw`, `--elevation`, `--roll`, `--fov` and two `--spot` pairs in `tools/reference_overlay.py` until firm landmarks spread in width, height and depth meet (never ear tips, fur edges or eyelids), or use other camera matching. Leave doubtful features out of the fit, and hold one photo or a few points out to confirm it.
 3. **Pose is not shape.** When a photo's pose differs from the model's, fit and compare part by part or on a posed copy. Never bend the neutral model to match a photo. Numbers show where to inspect; visual likeness governs.

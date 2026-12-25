@@ -5,6 +5,7 @@ Elevation is how far the camera is raised: 90 looks straight down.
 """
 import argparse
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
@@ -183,6 +184,15 @@ def solid(picture):
     paper = Image.new("RGB", picture.size, PAPER)
     paper.paste(INK, mask=picture.getchannel("A"))
     return paper
+
+
+@contextmanager
+def pen_over(picture):
+    """A pen for smooth lines on a picture. It works on a sheet SMOOTH times larger, laid over the picture at the end."""
+    big = Image.new("RGBA", (picture.width * SMOOTH, picture.height * SMOOTH))
+    yield ImageDraw.Draw(big)
+    big = big.resize(picture.size, Image.Resampling.BOX)
+    picture.paste(big, mask=big.getchannel("A"))
 
 
 def mark(picture, spots, color=TROUBLE, dashed=False):

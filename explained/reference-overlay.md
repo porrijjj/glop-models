@@ -8,6 +8,8 @@ This tool stacks the clay right on top of a reference picture from the same came
 - **Model:** the plain clay seen from the matching camera angle.
 - **Model over reference:** both stacked together, with red and blue differences on cut-out references, or a bright colored outline when the reference has a full background.
 
+Outlines say nothing about the forms inside them. Trace lines such as brow, lids and lips on the reference, and the sheet draws the same lines on the clay from the same camera, so a wrong face shows at once.
+
 The sheet also prints how far off the clay is from the reference (usually along the side not used to fit the scale) and the outline difference as rough pointers, though your own eye decides whether the shape matches.
 
 ## Locking two landmarks when one part is off
