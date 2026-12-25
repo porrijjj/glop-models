@@ -15,6 +15,7 @@ Put one **Reference set** tag in `tags` in `asset.json` (required before Blockou
 
 - **Turnaround views:** two or more straight views (front and side, front and back, or side and top) set matching sizes. On a generated sheet, trust a fault only when nearby angles agree.
 - **Unrelated views:** keep only traits that still hold when any one individual is left out; this catches shared traits and gross faults, never exact likeness. You can still use `tools/reference_overlay.py` for side-by-side renders from a matched camera (ignore where the outline overlay lands).
+- **Single view:** when the camera comes close to a part from sides the picture does not show (such as a face in dialogue), written guesses are not enough for that part. Settle front and side pictures of it before Blockout (found, drawn, generated or rendered from a reshaped model; any source works): they must match the user's picture, which still wins, and are reviewed like any chosen guess. The tag stays `single-view` because they are guesses from one picture for that part alone (replacing the whole asset's Construction set with a turnaround still changes the tag). If a clay review shows such views are missing, return to Reference and add them.
 - **Camera perspective:** nearer parts look larger. A slight turn adds some of the body's length to its outline so the body looks wider, while a flat width turned away from the camera looks narrower than it is. Note such limits beside each lead, and allow for angle narrowing when sizing.
 
 ## Gather images
