@@ -18,8 +18,19 @@ To aim a stroke, the maker reads two numbers off a ruler drawn on the turnaround
 - **Thin shapes move together:** thin walls, ears or cloth can move front and back together so they do not thicken or tear.
 - **Refuses broken clay:** if a stroke would push the surface through itself, nothing is saved and the tool usually suggests a smaller amount that keeps at least half the wall thickness. If a saved stroke still thins a wall below half, it warns you.
 
+## Sharp creases and ridges
+
+A crease presses a sharp groove into the clay along a line, or pinches up a sharp ridge where two surfaces meet. It changes the real clay shape from every angle, not just the shading, and works for folds, eyelid lines, wrinkles and seams.
+
+- **Soft shoulders and fading ends:** the clay beside a groove rises slightly on its own so the line looks sculpted, not scratched in. Both ends fade out gently unless you tell an end to stay full, such as where a fold runs off a hem or meets another seam.
+- **Uneven, natural lines:** you can vary how full the crease is along its path so a fold or wrinkle starts deep and grows lighter.
+- **Cloth folds together:** on thin cloth, both front and back fold as one, though a very deep fold still makes thin cloth thinner.
+- **Order matters:** shape the forms on both sides first (such as swelling a cheek before creasing beside it), and avoid smoothing over a crease afterward because smoothing wipes it out. Where the clay already has an open gap, like between two separate lips, no crease is needed.
+
+![Creases give the smooth scarf soft folds and a sharp ridge. In the lower row, raising the clay on both sides first makes the same fold look fuller.](brush-crease.png)
+
 ## When to reshape the base forms
 
-Brushing can slowly round off a boxy shape, yet it takes many strokes and leaves uneven lumps behind. Wrong overall proportions and big shape faults are quicker and cleaner to fix in the base shapes. The brush also works only on closed, plain clay in a single material.
+Brushing can slowly round off a boxy shape, yet it takes many strokes and leaves uneven lumps behind. Wrong overall proportions and big shape faults are quicker and cleaner to fix in the base shapes. Long, very narrow creases also add many triangles and take longer, so straight seams on hard surfaces are lighter to cut as a thin hard shape in Clay from shapes. The brush works only on closed, plain clay in a single material.
 
 ![Many strokes round off the boxy penguin, yet leave uneven lumps that changing the base shapes avoids.](brush-cannot-fix-boxy.png)
