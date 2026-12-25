@@ -123,11 +123,12 @@ def cut_planes(parts, axes, yaw, places, low, high):
     return key
 
 
-def cut_picture(parts, camera, at, paint, numbers=False):
-    """One cut through the parts on a grid, the ends of every opening in it in pixels, and whether parts overlap. `paint` is for each group."""
+def cut_picture(parts, camera, at, paint, numbers=False, size=SIZE):
+    """One cut through the parts on a grid, the ends of every opening in it in pixels, and which pixels of twice the size are inside each group.
+    `paint` is for each group."""
     groups = list(dict.fromkeys(p.group for p in parts))
     which = np.array([groups.index(p.group) for p in parts])
-    axes, reach, big = camera.axes(), camera.height, SIZE * 2
+    axes, reach, big = camera.axes(), camera.height, size * 2
     middle, grid = np.array(camera.center) @ axes[:, :2], step(reach)
 
     def pixels(xy):
@@ -150,10 +151,10 @@ def cut_picture(parts, camera, at, paint, numbers=False):
     for number, lines in zip(which, cuts):
         for (a, b) in lines:
             pen.line([tuple(a), tuple(b)], paint[number], 4)
-    tile = tile.resize((SIZE, SIZE), Image.Resampling.BOX)
+    tile = tile.resize((size, size), Image.Resampling.BOX)
     if numbers:
         ruler(tile, camera, lines=False)
-    return tile, loose / 2, shared.any()
+    return tile, loose / 2, insides
 
 
 def cross_sections(args, parts):
@@ -183,8 +184,8 @@ def cross_sections(args, parts):
 
     overlap, opened, ringed, tiles = False, 0, False, []
     for number, (at, name) in enumerate(zip(places, names), 1):
-        tile, loose, shared = cut_picture(parts, camera, at, paint, args.ruler)
-        overlap |= shared
+        tile, loose, insides = cut_picture(parts, camera, at, paint, args.ruler)
+        overlap |= (np.sum(insides, 0) > 1).any()
         if len(loose):
             opened += 1
             rings = np.linspace(loose[:, 0], loose[:, 1], 20)

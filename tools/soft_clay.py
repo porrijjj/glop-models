@@ -46,15 +46,17 @@ class Clay:
             faces, shading, cuts, rank = faces[~ready], shading[~ready], cuts[~ready], rank[~ready]
         self.faces, self.shading = map(np.concatenate, zip(*done))
 
-    def cut(self, line, out, far, fine):
+    def cut(self, line, out, deep, far, fine, before):
         """Give the clay edges along a line on it, so it can bend sharply there. Returns how far to the left of the line every point near it is, 0 on it.
 
-        `far` is how far every point is from the line, NaN where the clay has to stay as it is. Triangles near it are no larger than `fine`.
+        `far` is how far every point is from the line, or from anywhere up to `deep` straight in from it. It is NaN where the clay has to stay
+        as it is. Triangles near it are no larger than `fine`. `before` is what this returned last time.
         """
         rows, left = np.flatnonzero(far < 2 * fine), np.full(len(self.points), np.nan)
-        place, aside = beside(self.points[rows], line, out)
-        left[rows] = np.where((place > 0) & (place < len(line) - 1), aside, np.nan)
+        place, aside = beside(lifted(self.points[rows], line, out, deep), line, out)
+        left[rows] = np.where(closed(line) | (place > 0) & (place < len(line) - 1), aside, np.nan)
         left[np.abs(left) < 0.02 * fine] = 0
+        left[np.flatnonzero(before == 0)] = 0  # or a point put on the line could count as beside it, and cutting would never end
         side, edges = sides(self.faces, len(self.points))
         long = np.linalg.norm(np.subtract(*self.points[edges].transpose(1, 0, 2)), axis=1)
 
@@ -171,31 +173,34 @@ class Clay:
         return far, near
 
     def under(self, seeds, close=None):
-        """The triangle nearest to each seed and the place on it, in no special order. `close` holds the triangles still worth a look."""
-        close = np.arange(len(self.faces)) if close is None else close
-        corners, low, high = self.points[self.faces[close]], seeds.min(0), seeds.max(0)
+        """The triangle nearest to each seed and the place on it, in no special order. `close` holds the triangles still worth a look, their corners and how far they reach."""
+        if close is None:
+            corners = self.points[self.faces]
+            close = np.arange(len(corners)), corners, corners.min(1), corners.max(1)
+        (rows, corners, lowest, highest), low, high = close, seeds.min(0), seeds.max(0)
         # Some clay is at least this near to every seed, so triangles farther away can be left out.
         most = np.linalg.norm(high - low) / 2 + np.linalg.norm(corners[:, 0] - (low + high) / 2, axis=1).min()
-        some = (np.maximum(corners.min(1) - high, low - corners.max(1)) <= most).all(1)
-        close, corners = close[some], corners[some]
+        some = np.flatnonzero((np.maximum(lowest - high, low - highest) <= most).all(1))
+        rows, corners, *_ = close = [x[some] for x in close]
         if len(seeds) > 100:
             along = np.argsort(seeds[:, (high - low).argmax()])
             rows, spots = zip(*(self.under(some, close) for some in np.array_split(seeds[along], 4)))
             return np.concatenate(rows), np.concatenate(spots)
-        most = np.linalg.norm(seeds[:, None] - corners[:, 0], axis=2).min(1)[:, None, None]
-        seed, face = np.nonzero((np.maximum(corners.min(1) - seeds[:, None], seeds[:, None] - corners.max(1)) <= most).all(2))
+        middle = corners.mean(1)
+        far, size = gap(seeds, middle), np.linalg.norm(corners - middle[:, None], axis=2).max(1)
+        seed, face = np.nonzero(far - 1.001 * size <= 1.001 * far.min(1)[:, None])
         places, far = onto(corners[face], seeds[seed])
         order = np.lexsort([far, seed])
         best = order[np.unique(seed[order], return_index=True)[1]]
-        return close[face[best]], places[best]
+        return rows[face[best]], places[best]
 
-    def across(self, rows, spots, most):
-        """Straight in from places on these faces, where the clay ends and in which face. NaN where that is farther than about `most`."""
-        corners, ends, other = self.points[self.faces], np.full((len(rows), 3), np.nan), np.zeros(len(rows), int)
+    def across(self, ways, spots, most):
+        """Straight in from these places, against the way out there, where the clay ends and in which face. NaN where that is farther than about `most`."""
+        corners, ends, other = self.points[self.faces], np.full((len(ways), 3), np.nan), np.zeros(len(ways), int)
         close = np.flatnonzero(((corners.max(1) > spots.min(0) - most) & (corners.min(1) < spots.max(0) + most)).all(1))
         middle = corners[close].mean(1)
         size = 1.01 * ((corners[close] - middle[:, None]) ** 2).sum(2).max(1)
-        for i, (way, spot) in enumerate(zip(unit(facing(self.points, self.faces[rows])), spots)):
+        for i, (way, spot) in enumerate(zip(ways, spots)):
             axes = np.column_stack([*np.linalg.svd(way[None])[2][1:], way])
             off = middle - spot
             by = close[(off ** 2).sum(1) - (off @ way) ** 2 <= size]  # the line can only go through these
@@ -204,14 +209,14 @@ class Clay:
                 ends[i], other[i] = spot + (high[k] - spot @ way) * way, by[face[k]]
         return ends, other
 
-    def outward(self, faces, wide):
-        """Which way is out at the points of these faces, evened out over about this far. Else fine bumps and crisp edges would tear a swell."""
+    def outward(self, faces, wide, rows=None):
+        """Which way is out at the points of these faces, or only at some, evened out over about this far. Else fine bumps and crisp edges would tear a swell."""
         push, middle = facing(self.points, faces), self.points[faces].mean(1)
         # Faces in one small cell count as one.
         cell = np.unique(np.floor(3 * middle / wide), axis=0, return_inverse=True)[1].ravel()
         push, middle = (np.stack([np.bincount(cell, column) for column in x.T], 1) for x in (push, middle))
         middle /= np.bincount(cell)[:, None]
-        out, rows = np.zeros((len(self.points), 3)), np.unique(faces)
+        out, rows = np.zeros((len(self.points), 3)), np.unique(faces if rows is None else rows)
         block = np.unique(np.floor(self.points[rows] / wide / 3), axis=0, return_inverse=True)[1].ravel()
         for some in np.split(rows[np.argsort(block)], np.bincount(block).cumsum()[:-1]):
             spots = self.points[some]
@@ -272,22 +277,49 @@ def along(points, line):
 
 def blended(points, line, values, soft):
     """What the values of a line's places come to at points beside it. Nearer places count more, so nothing jumps where the line bends."""
-    found = []
-    for some in np.array_split(points, len(points) // 2000 + 1):
-        weight = (gap(some, line) ** 2 + soft ** 2) ** -2.0
-        found.append(weight @ values / weight.sum(1, keepdims=True))
-    return np.concatenate(found)
+    found, order = np.empty((len(points), values.shape[1])), np.argsort(gap(points, line[::16]).argmin(1), kind="stable")
+    for rows in np.array_split(order, len(points) // 500 + 1):
+        some, middle = points[rows], points[rows].mean(0)
+        # Places farther away add nothing that shows.
+        close = np.linalg.norm(line - middle, axis=1) < np.linalg.norm(some - middle, axis=1).max() + 32 * soft
+        weight = (gap(some, line[close]) ** 2 + soft ** 2) ** -2.0
+        found[rows] = weight @ values[close] / weight.sum(1, keepdims=True)
+    return found
+
+
+def closed(line):
+    """Whether a line ends where it starts."""
+    return (line[0] == line[-1]).all()
+
+
+def between(rows, place):
+    """What the rows of a line come to at places between them."""
+    row = np.minimum(place.astype(int), len(rows) - 2)
+    return rows[row] + (place - row)[:, None] * (rows[row + 1] - rows[row])
+
+
+def lifted(points, line, out, deep):
+    """Points up to `deep` straight in from a line and what is beside it, moved out to where the line is, so all of a sheet counts like its front."""
+    if not deep:
+        return points
+    place = np.concatenate([gap(some, line, line - deep * out).argmin(1) for some in np.array_split(points, len(points) // 2000 + 1)]).astype(float)
+    for again in (True, False):  # first from the nearest of the line's places, then from between them
+        way = deep * between(out, place)
+        share = np.clip(((between(line, place) - points) * way).sum(1) / (way ** 2).sum(1), 0, 1)
+        up = points + share[:, None] * way
+        place = along(up, line) if again else None
+    return up
 
 
 def beside(points, line, out):
     """Where on a line every point is nearest, and how far to the left of it when `out` is up."""
-    place = along(points, line)
+    place, ways = along(points, line), unit(np.diff(line, axis=0))
+    if closed(line):
+        place[place == len(line) - 1] = 0
     row = np.minimum(place.astype(int), len(line) - 2)
-    out = out[row] + (place - row)[:, None] * (out[row + 1] - out[row])
-    ways = unit(np.diff(line, axis=0))
     # At a bend both pieces count, or the side would flip behind a sharp one.
-    way = ways[row] + np.where(place == row, 1, 0)[:, None] * ways[np.maximum(row - 1, 0)]
-    return place, ((points - line[row]) * unit(np.cross(out, way))).sum(1)
+    way = ways[row] + np.where(place == row, 1, 0)[:, None] * ways[np.maximum(row - 1, -1 if closed(line) else 0)]
+    return place, ((points - line[row]) * unit(np.cross(between(out, place), way))).sum(1)
 
 
 def turned(points, faces, shading, by, apart):
