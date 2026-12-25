@@ -15,7 +15,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "manifold3d", specifier = ">=3.5,<4" },
-    { name = "numpy", specifier = ">=2.0" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "pillow", specifier = ">=10.1" },
 ]
 

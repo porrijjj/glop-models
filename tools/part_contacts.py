@@ -98,6 +98,17 @@ def skin(solid):
     return sum((clay - hollow for clay, hollow in zip(shared(s for s in shapes if s.volume() > 0), shared(hollows))), Manifold())
 
 
+def measurable(part):
+    """The part as a solid without the faces buried inside it, or None if its surface is open or broken. Also how many shapes it has."""
+    points, faces = part.welded
+    solid = Manifold(Mesh64(points, faces.astype("u8")))
+    found, shape = surface(part)
+    count = max(1, sum(s.volume() > 0 for s in solid.decompose()))
+    if solid.status() != Error.NoError or any(len(v) for k, v in found.items() if k != CROSSING):
+        return None, count
+    return skin(solid) if np.ptp(shape) else solid, count
+
+
 def corners(solid):
     mesh = solid.to_mesh64()
     return mesh.vert_properties[:, :3][mesh.tri_verts.astype(int)]
@@ -327,12 +338,10 @@ def part_contacts(args, parts):
     names = [p.name if p.name == p.group[1] else f"{p.group[1]} ({p.name})" for p in parts]
     solids, inside = {}, Counter()
     for number, part in enumerate(parts):
-        points, faces = part.welded
-        solid = Manifold(Mesh64(points, faces.astype("u8")))
-        found, shape = surface(part)
-        inside[part.group] += max(1, sum(s.volume() > 0 for s in solid.decompose()))
-        if solid.status() == Error.NoError and not any(len(v) for k, v in found.items() if k != CROSSING):
-            solids[number] = skin(solid) if np.ptp(shape) else solid
+        solid, count = measurable(part)
+        inside[part.group] += count
+        if solid is not None:
+            solids[number] = solid
     exact, close = EXACT * np.abs(bounds(parts)).max(), []
     for pair in combinations(solids, 2):
         one, two = (solids[n] for n in pair)
