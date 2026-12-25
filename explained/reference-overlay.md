@@ -8,7 +8,7 @@ This tool stacks the clay right on top of a reference picture from the same came
 - **Model:** the plain clay seen from the matching camera angle.
 - **Model over reference:** both stacked together, with red and blue differences on cut-out references, or a bright colored outline when the reference has a full background.
 
-Outlines say nothing about the forms inside them. Trace lines such as brow, lids and lips on the reference, and the sheet draws the same lines on the clay from the same camera, so a wrong face shows at once.
+Outlines alone say nothing about the forms inside them. When you trace inner lines such as brow, lids, lips or jaw on the reference, the sheet draws those same lines on the clay from the matching camera, so once that part is lined up properly, shifted inner forms stand out right away.
 
 The sheet also prints how far off the clay is from the reference (usually along the side not used to fit the scale) and the outline difference as rough pointers, though your own eye decides whether the shape matches.
 
@@ -20,4 +20,4 @@ Normally the tool scales the whole model evenly to fit the subject's height or w
 
 ## What an overlay cannot show you
 
-An overlay only compares the flat outer edge from one angle. Clay can fit an overlay closely while hiding a sunken belly, a flat back or a boxy turn, and a slight mismatch in camera angle or perspective can create red and blue fringes even on good clay.
+Without traced inner lines, an overlay only compares the flat outer edge from one angle. Clay can fit an overlay closely while hiding a sunken belly, a flat back or a boxy turn. A slight mismatch in camera angle, perspective or alignment also creates red and blue fringes and shifts traced inner lines off good clay (if every traced line shifts the same way, fix the camera or fit on that part first).

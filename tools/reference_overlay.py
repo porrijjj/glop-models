@@ -15,7 +15,7 @@ A reference on a transparent background needs no --box unless the subject is cut
 subject's left, top, right and bottom in pixels. The box can reach past the picture when the subject
 is cut off. With two spots the box is only needed to compare width and height.
 
-The outline says nothing about the forms inside it. Trace those on the reference (brow, lids, lips, nose wings) and pass the file
+The outline says nothing about the forms inside it. Trace those on the reference (brow, lids, lips, nostril wings) and pass the file
 with --lines. The same lines are drawn on the model, to compare by eye:
 
     {"brow": [[412, 300], [430, 292], [455, 296]], "upper lip": [[420, 380], [446, 374], [470, 381]]}
@@ -294,7 +294,7 @@ def reference_overlay(args, parts):
     if lines:
         lines = {name: (line - area[:2]) * zoom for name, line in lines.items()}
         _, outside = (draw_lines(picture, lines) for picture in pictures[:2])
-        notes.append("Lines traced on the reference are drawn at the same place on the model." + f" Outside this area: {', '.join(outside)}." * bool(outside))
+        notes.append("Lines traced on the reference are drawn at the same place on the model. A wrong camera, fit or pose shifts them all." + f" Outside this area: {', '.join(outside)}." * bool(outside))
     if args.spot:
         want, places = np.split(np.array(args.spot), [2], 1)
         for picture, spots in zip(pictures, (want, camera.project(places, reference.size)[:, :2], want)):
