@@ -24,7 +24,7 @@ from PIL import Image, ImageFilter, ImageOps
 
 from model import Unreadable
 from picture import PAPER, TROUBLE, closeness, command, in_rows, on_paper, page, run
-from reference_overlay import MISSING, close_area, compare, edges, line_up, line_up_options, load, opened, view, window
+from reference_overlay import MISSING, close_area, compare, edges, line_up, line_up_options, load_reference, opened, title, view, window
 
 UNSURE, ALIKE = "#9a9fa4", "#fbfaf8"
 # How far away a point's neighbors are, and the least difference that gets full color, as shares of the subject's longer side.
@@ -191,17 +191,17 @@ def depth_map(args, parts):
         raise Unreadable("--download only works with --estimate.")
     if args.depth and args.depth.exists() and args.out.exists() and args.depth.samefile(args.out):
         raise Unreadable(f"--out would overwrite {args.depth.name}. Choose a different output path.")
-    reference = load(args.reference)
+    reference, args = load_reference(args)
     found = line_up(args, parts, reference)
     area, notes = found.area, [found.fitted + (f" Subject is cut off at the {edges(found.cut)}." if found.cut.any() else ""), *((text, TROUBLE) for text in found.wrong), *filter(None, [found.about])]
     if around := args.around or found.around:
-        area, close = close_area(around)
+        area, close = close_area(around, reference)
         notes.append(close)
     photo, clay, here, there = compare(parts, found.camera, reference, args.box, area, found.known)
     model = closeness(parts, found.camera, reference.size, area, photo.size)
     common = here & there & np.isfinite(model)
     if args.depth:
-        guess, sure = read_depth(args.depth, reference.size, args.far_is_bright)
+        guess, sure = (x[:, ::-1] if reference.info["mirrored"] else x for x in read_depth(args.depth, reference.size, args.far_is_bright))
         covers = np.array(area) * np.tile(np.divide(guess.shape[::-1], reference.size), 2)
         guess, common = numbers(guess, covers, photo.size), common & (numbers(sure, covers, photo.size) > 0.99)
     else:
@@ -217,7 +217,7 @@ def depth_map(args, parts):
         doubt = "The depth picture and the model have little in common, so do not trust these colors."
         notes.append((f"{doubt} Confirm the camera angle and that near things are bright in the depth picture.", TROUBLE))
     hint = "Depth is a guess, so even a matching model shows false marks. Use the colors only to choose where to look, then inspect by eye from another angle."
-    tiles = [(on_paper(photo), "Reference"), (on_paper(clay), "Model"),
+    tiles = [(on_paper(photo), title(reference)), (on_paper(clay), "Model"),
              *((heat(looks[name], stretch, least * span, clay), name) for name, (_, least) in SCALES.items())]
     legend = [(ImageOps.expand(Image.new("RGB", (150, 12), color), 1, UNSURE), name) for color, name in
               ((TROUBLE, "Model sticks out"), (MISSING, "Model sinks in"), (ALIKE, "Similar"), (UNSURE, "Cannot tell"))]

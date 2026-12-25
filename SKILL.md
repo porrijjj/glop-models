@@ -13,7 +13,18 @@ This skill structures 3D game asset work into stages with independent reviews an
 
 Install the requirements once: `pip install -r core/requirements.txt -r tools/requirements.txt` (Python 3.12 or newer).
 
-Read `area.json` for the asset types, tags, stages, validations and tools. In the guides, `glop` stands for `python core/glop.py`: `glop help` lists its commands, and `glop help COMMAND` explains one. Use it to hand in files and save results and reviews, never writing those into `asset.json` by hand. Only `live`, `parts` with their `steps`, `tools` and `sources` are written there by hand, as `core/schema/asset.schema.json` and `core/schema/files.schema.json` describe. An asset's `tags` in `asset.json` (one required **Reference set** tag, plus optional technique tags and `multi-part`) pick the matching rules and suggested tools (suggestions, never bans). Run any script in `tools/` with `--help` for usage.
+Read `area.json` for the asset types, tags, stages, validations and tools. Run any script in `tools/` with `--help` for usage.
+
+In the guides, `glop` stands for running this skill's `core/glop.py` by its full path from the project's folder (for example, `python /path/to/glop-models/core/glop.py ...`). In a new project that has no dashboard yet, run `glop sync --project FOLDER` once first (for example, `glop sync --project .` from the project's folder); otherwise the first `glop add` cannot find the project. `glop help` lists all commands, and `glop help COMMAND` explains any one command.
+
+## Creating and updating an asset
+
+- **Create the asset once:** run `glop add asset "Name" --type TYPE --in FOLDER --description "..."` (`--description` becomes `about` in `asset.json`). Write in `about` what the asset is for and how close the camera comes in play and in cutscenes (ask the user if unknown).
+- **Set tags:** pass `--tag TAG` on `glop add asset` (repeatable), or update later with `glop set NAME`. Use `--reference-set TAG` for the required **Reference set** tag, and `--tags TAG` for optional technique tags and `multi-part`. Because `--tags` replaces every tag outside **Reference set**, repeat `--tags` for every tag you want to keep each time (for example, `glop set NAME --tags organic --tags cloth --tags multi-part`). Tags pick the matching rules and suggested tools (suggestions, never bans).
+- **Use `glop` for hand-ins and reviews:** always use `glop hand-in`, `glop result` and `glop review`, never writing those into `asset.json` by hand. On `glop hand-in`, always pass `--stage STAGE`, and pass `--part PART` whenever handing in a single part (without `--part`, the files count as the whole asset). Only `live`, `parts` (with their `steps`), `tools` and `sources` are edited in `asset.json` by hand, as `core/schema/asset.schema.json` and `core/schema/files.schema.json` describe.
+- **Reviewing:** reviews must be independent (never review your own work). Inspect the handed-in files first before reading notes, earlier reviews (`reviews.json` beside `asset.json`) or running `glop show` (which prints handoff notes and the latest review). Record each finding with `glop result` and then your verdict with `glop review`, both for the revision handed in (`glop help result` and `glop help review` show how).
+
+## Pick your guide
 
 Read only the guide for your current task:
 
