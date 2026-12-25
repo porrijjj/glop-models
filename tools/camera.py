@@ -1,5 +1,6 @@
 """Find the camera of a picture from points named on the model and in the picture, and from lines that run along the model's own directions."""
 import json
+from collections import Counter
 from dataclasses import replace
 from itertools import product
 from pathlib import Path
@@ -8,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from build_clay import known, numbers, opened
-from model import Unreadable, bounds, read
+from model import Unreadable, bounds, listed, read
 from picture import SIDES, Camera, length, spare
 from soft_clay import cast
 
@@ -25,7 +26,7 @@ def open_marks(path):
     marks = opened(path)
     if not isinstance(marks, dict) or not isinstance(marks.setdefault("points", {}), dict) or not isinstance(marks.get("pictures"), list) or not marks["pictures"]:
         raise Unreadable('The marks file needs a "pictures" list with one or more pictures, and "points" on the model unless it only uses "directions".')
-    known("The marks file", marks, ["points", "base", "pairs", "outline", "pictures"])
+    known("The marks file", marks, ["points", "off", "base", "pairs", "outline", "pictures"])
     files = set()
     for i, given in enumerate(marks["pictures"], 1):
         if not isinstance(given, dict) or not isinstance(given.get("file"), str) or not ("points" in given or "directions" in given) or not isinstance(given.setdefault("points", {}), dict):
@@ -61,7 +62,7 @@ def read_point(what, at, folder, parts=None):
     pixel, sheet = numbers(what, at[:2], 2), folder / at[2]
     try:
         with Image.open(sheet) as picture:
-            views, only = json.loads(picture.info["views"]), "only" in picture.info
+            views, few = json.loads(picture.info["views"]), "only" in picture.info
     except KeyError:
         raise Unreadable(f"{sheet.name} has no saved camera data. Use a sheet saved directly by one of these tools.") from None
     except (OSError, SyntaxError, ValueError):
@@ -70,16 +71,33 @@ def read_point(what, at, folder, parts=None):
         if 0 <= pixel[0] - left < wide and 0 <= pixel[1] - top < tall and bool(camera) == bool(parts):
             pixel = corner + (pixel - (left, top)) / zoom
             if parts and names:  # another part can hide what the sheet shows
-                gone = set(names[0]) - {p.name for p in parts}
-                if gone and only:
-                    raise Unreadable(f"{what} was marked on {sheet.name}, drawn with --only from parts the model no longer has: {', '.join(sorted(gone))}. Render that sheet again.")
-                parts = parts if gone else [p for p in parts if p.name in names[0]]
+                parts = drawn(parts, names[0], few, f"{what} was marked on {sheet.name}")
             elif size and not parts:  # a picture turned back from its mirror image
                 pixel = (size, 0) + pixel * (-1, 1)
             places = seen_at(parts, Camera(*camera), size, pixel + NEAR / zoom) if parts else pixel[None]
             if (hit := np.isfinite(places).all(1)).any():
                 return places[hit.argmax()]
     raise Unreadable(f"{what} misses {'the clay' if parts else 'the reference'} in {sheet.name}. Read pixels from the top-left corner of the whole sheet.")
+
+
+def drawn(parts, paths, few, mark):
+    """The parts a view on a sheet shows. `paths` lead to them, or on older sheets are only their names. `few` is whether the sheet has views of only
+    some of the model's parts. When it shows the whole model, and that has other parts now, it is all of them."""
+    paths = [(path,) if isinstance(path, str) else tuple(path) for path in paths]
+    for names in (1,) if len(paths[0]) == 1 else (3, 2):  # a file can have another name by now
+        shown, there = (Counter(path[-names:] for path in some) for some in (paths, [p.path for p in parts]))
+        gone = shown.keys() - there.keys()
+        if not gone:
+            break
+    if gone and not few:
+        return parts
+    kept = [p for p in parts if p.path[-names:] in shown]
+    places = Counter(path[-names:] for path in {p.path for p in kept})
+    unclear = {path for path in shown if shown[path] < there[path] and (few or places[path] > 1)}
+    if gone or unclear:
+        raise Unreadable(f"{mark}, which shows {listed(sorted('/'.join(dict.fromkeys(path)) for path in gone or unclear))}. "
+                         f"The model has {'no part of that name now' if gone else 'several parts of that name, and the sheet does not say which'}. Mark it on a new sheet.")
+    return kept
 
 
 def every_part(args, parts):

@@ -298,7 +298,7 @@ def match(args, parts, size):
     if beside and not marks_of(args.marks, args.reference)[1].get("mirror"):
         found["more"].append(f'To see this picture beside the clay there, add: --reference "{args.reference}" {beside}')
         if found["camera"].fov:
-            found["more"].append("That angle is right where the marks are. This picture has perspective, so away from them it shows the clay from another angle.")
+            found["more"].append("That angle is right in the middle of this close-up. The picture has perspective, so away from there it shows the clay from another angle.")
     return found
 
 

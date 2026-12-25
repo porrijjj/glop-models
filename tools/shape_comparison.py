@@ -19,14 +19,16 @@ relative distances and outline curves.
             A picture can omit hidden points, except those used in "base" or "outline".
   base      Two points aligned across every picture. Every distance is shown as a share of the span between them. Choose two
             firm points about as far apart as the longest distance you compare, on the same solid form and away from any
-            feature you doubt (a much shorter base widens the margin so even large differences cannot be clear).
+            feature you doubt. This helps most: a much shorter base widens the margin so even large differences cannot be clear.
+  off       How far wrong each mark can be, which makes the margin of every distance. Beside "points" it is for the marks on the
+            model, in meters, and in a picture for the marks there, in pixels. Left out, each is 1% of the widest span between
+            those marks, so a larger picture alone does not narrow it. Give smaller ones, for both, only if the marks are that
+            exact. The 5° a camera can be off stays in the margin.
   pairs     Pairs of points to compare, like [["crown", "chin"]]. Leave out to compare every pair.
   outline   Points where the compared outline starts and ends. Add a point between them if it wraps the wrong way around.
             Start and end well past the curves you want to inspect. Leave out to compare distances only.
   pictures  "file" is looked for beside the marks file. "mirror": true turns a mirror image back, or a
-            picture taken from the other side. Its pixels stay those of the file. "off" is the mark margin in pixels
-            (defaults to 1% of the widest point span; a larger picture alone does not shrink it, so exact marks and a
-            smaller "off" are what narrow it).
+            picture taken from the other side. Its pixels stay those of the file.
             A picture on a transparent background uses its own silhouette. For any other, trace solid form (not loose hair) in
             "outline": about 20 pixels or more in order, closer together on tight curves, at least 150 pixels long in all.
 
@@ -62,7 +64,7 @@ LEAST = 8      # degrees. Smaller differences are not circled, as tracing alone 
 MOST = 4       # circles
 PIXELS = 150   # of outline in a picture. With fewer, pixel stairs alone can make circles
 WIDE = 340
-UNSURE = "if the marks are right"  # what a distance adds when the model lies beside every picture and only the margins of the marks reach over
+UNSURE = "but not clearly"  # what a distance adds when the model lies beside every picture and only the margins reach over
 
 
 @dataclass
@@ -124,7 +126,7 @@ def degrees(bends, side):
 
 def read_marks(path, parts):
     marks = open_marks(path)
-    names = list(marks["points"])
+    names, marks["off"] = list(marks["points"]), numbers('"off"', marks["off"], least=0) if "off" in marks else None
     marks["points"] = {name: read_point(f'"{name}" on the model', at, path.parent, parts) for name, at in marks["points"].items()}
 
     def chosen(what, value, least, most):
@@ -235,7 +237,7 @@ def from_camera(parts, camera, marks):
     size, wanted = (FINE, FINE), marks["outline"]
     xy = camera.project(np.array(list(marks["points"].values())), size)[:, :2]
     shape = Shape("the model", dict(zip(marks["points"], (xy @ [1, 1j]).tolist())), 0)
-    shape.off = OFF * widest(shape.points)
+    shape.off = OFF * widest(shape.points) if marks["off"] is None else marks["off"] * FINE / camera.height
     detail = min(apart(o, marks["base"]) for o in marks["pictures"]) / apart(shape, marks["base"])
     if not wanted:
         return shape
@@ -372,7 +374,7 @@ def distances(views, others, marks, wide, several):
     if not rows:
         return None, []
     if any(UNSURE in line for line in said):
-        said.append(f'"{UNSURE[0].upper()}{UNSURE[1:]}" means the marks are not exact enough to be sure. Mark those points more closely, give the picture a smaller "off", or choose a longer "base".')
+        said.append(f'"{UNSURE[0].upper()}{UNSURE[1:]}" means marks a little off or a camera {TILT}° off could explain it. A longer "base" helps most. After that, exact marks with a smaller "off" for the picture and the model.')
     tall, half = 58, wide / 2 - 20
     sheet = Image.new("RGB", (wide, 34 + tall * len(rows)), PAPER)
     pen, reach = ImageDraw.Draw(sheet), np.clip(1.05 * max(np.abs(at - at[0]).max() for *_, at, _ in rows), 0.1, 1)

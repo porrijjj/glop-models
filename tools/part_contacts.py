@@ -12,7 +12,7 @@ A model with hundreds of shapes, such as hair, takes a few minutes. Name the par
 Spots appear in priority order (up to 8 per page; use --page for the rest, or --only to focus on specific parts):
   1. Open ends that stop short: flat cut ends (such as a hair lock root or strap end) stopping just short of another part
      with a visible gap.
-  2. Parts touching nothing, shown beside their nearest neighbor (moving parts with room around them also appear here).
+  2. Parts touching nothing, shown beside their nearest neighbor. That is right for what is meant to hang or turn free.
   3. The contact closest to touching for each pair of parts.
   4. All remaining pairs, closest to touching first.
 
@@ -30,7 +30,7 @@ from manifold3d import Error, Manifold, Mesh64
 
 from cross_sections import COLORS, SIZE, cut_picture
 from file_summary import CROSSING
-from model import Unreadable, bounds, facing, joined, unit
+from model import Unreadable, bounds, facing, joined, listed, unit
 from picture import TROUBLE, Camera, closeness, command, draw, in_rows, length, mark, on_paper, page, run, step
 from surface import EXACT, surface
 
@@ -167,11 +167,11 @@ def separate(part):
             shape[shape == hollow] = min(around)[2]
             del volume[hollow]
     rows = [shape == n for n in sorted(volume, key=lambda n: -volume[n])]
-    names = [f"{part.name} {n}" for n in range(1, len(rows) + 1)]
-    return [replace(part, name=name, faces=part.faces[some], normals=None if part.normals is None else part.normals[some], group=(name, name)) for name, some in zip(names, rows)]
+    names = [f"{part.title} {n}" for n in range(1, len(rows) + 1)]
+    return [replace(part, name=name, title=name, path=(), faces=part.faces[some], normals=None if part.normals is None else part.normals[some], group=(name, name)) for name, some in zip(names, rows)]
 
 
-def ends(solid, least=None):
+def ends(solid, least=None, spots=SPOTS):
     """Every small flat side of a solid with a sharp rim, but not the long edge of a sheet: spots spread evenly over it, the way it faces at each,
     and how wide it is. With `least`, every flat side that is wider than that."""
     mesh = solid.to_mesh64()
@@ -185,12 +185,12 @@ def ends(solid, least=None):
     side = joined(len(faces), pairs[~sharp])
     size, rim = np.bincount(side, area, len(faces)), np.bincount(side[pairs[sharp]].ravel(), np.repeat(long[sharp], 2), len(faces))
     flat = np.linalg.norm([np.bincount(side, area * x, len(faces)) for x in way.T], axis=0)
-    step = np.arange(SPOTS) + 0.5  # so none lies on a corner
+    step = np.arange(spots) + 0.5  # so none lies on a corner
     u, v = np.sqrt(step * 0.7548776662 % 1), step * 0.5698402910 % 1  # fills any triangle evenly
     fits = (rim ** 2 < 40 * size) & (size < area.sum() / 10) if least is None else 4 * size > least * rim  # a square has 16
     for n in np.flatnonzero((rim > 0) & fits & (flat > 0.9 * size)):
         rows = np.flatnonzero(side == n)
-        rows = rows[np.searchsorted(np.cumsum(area[rows])[:-1], step / SPOTS * size[n])]
+        rows = rows[np.searchsorted(np.cumsum(area[rows])[:-1], step / spots * size[n])]
         yield np.einsum("ij,ijk->ik", np.stack([1 - u, u * (1 - v), u * v], 1), points[faces[rows]]), way[rows], 4 * size[n] / rim[n]
 
 
@@ -363,11 +363,6 @@ def close_ups(pair, found, whole, paint=COLORS, size=SIZE):
     return tile, cut, camera, f"Squares are {length(step(tall))}" + ". Too thin to show here" * bool(clay < near ** 2 / 10)
 
 
-def titles(parts):
-    """What every part is called on the page."""
-    return [p.name if p.name == p.group[1] else f"{p.group[1]} ({p.name})" for p in parts]
-
-
 def placed(parts):
     """A function that writes a place as finely as suits the size of the model."""
     digits = max(0, 3 - int(np.floor(np.log10(np.ptp(bounds(parts), 0).max()))))
@@ -389,7 +384,7 @@ def part_contacts(args, parts):
     near = NEAR * whole if args.near is None else args.near
     if not 0 < near < np.inf:
         raise Unreadable("Distance after --near must be a number greater than zero.")
-    names, place = titles(parts), placed(parts)
+    names, place = [p.title for p in parts], placed(parts)
     solids, inside = {}, Counter()
     for number, part in enumerate(parts):
         solid, count = measurable(part)
@@ -432,9 +427,6 @@ def part_contacts(args, parts):
     if not 1 <= args.page <= pages:
         raise Unreadable(f"There is no page {args.page}. The last one is {pages}.")
 
-    def listed(things):
-        return ", ".join(things[:4]) + (f" and {len(things) - 4} more" if len(things) > 4 else "")
-
     def called(some):
         """The names of a piece: a part whose shapes are all in it once, and otherwise each shape."""
         own = Counter(parts[n].group for n in some)
@@ -444,14 +436,15 @@ def part_contacts(args, parts):
     if short:
         facts.append((f"{len(short)} open {'end stops' if len(short) == 1 else 'ends stop'} just short of another part with a visible gap (shown first, even if left on purpose for moving parts).", TROUBLE))
     if loose:
-        facts.append(f"Not touching any other part: {listed([called(some) for some in loose])}.")
+        facts.append(f"Not touching any other part: {listed([called(some) for some in loose], 4)}. "
+                     "That is right for what is meant to hang or turn free, and a fault only where the reference shows contact.")
     count = f"{len(pairs)} {'pair' if len(pairs) == 1 else 'pairs'}" if pairs else "No pairs"
     facts.append(f"{count} overlapping, touching or less than {length(near, 2)} apart.")
     if len(pairs) > len(first) > 1:
         met = Counter(" + ".join(dict.fromkeys(parts[n].group[1] for n in sorted(pair))) for pair in pairs).most_common()
-        facts[-1] += f" By part: {listed([f'{name} ({count})' for name, count in met])}."
+        facts[-1] += f" By part: {listed([f'{name} ({count})' for name, count in met], 4)}."
     if held := [f"{name} ({count})" for (_, name), count in inside.most_common() if count > 1]:
-        facts.append(f"Shapes inside the same part are not compared: {listed(held)}. Add --only PART to compare the shapes inside one part.")
+        facts.append(f"Shapes inside the same part are not compared: {listed(held, 4)}. Add --only PART to compare the shapes inside one part.")
     if len(solids) < len(parts):
         facts.append(not_measured([name for number, name in enumerate(names) if number not in solids]))
     if pages > 1:

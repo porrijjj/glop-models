@@ -148,7 +148,7 @@ def cut_picture(parts, camera, at, paint, numbers=False, size=SIZE):
         tile.paste(color, mask=Image.fromarray(inside * np.uint8(110)))
     shared = np.sum(insides, 0) > 1
     tile.paste(INK, mask=Image.fromarray(shared * np.uint8(150)))
-    shows = [False] * len(groups)
+    shows = [bool(inside.any()) for inside in insides]  # a part can fill the picture, with its outline outside it
     for number, lines in zip(which, cuts):
         shows[number] |= bool(((lines.max(1) > 0) & (lines.min(1) < big)).all(1).any())
         for (a, b) in lines:

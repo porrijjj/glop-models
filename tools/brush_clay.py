@@ -5,7 +5,7 @@ python brush_clay.py MODEL.glb STROKES.json --out NEW.glb --show strokes.png
 First look at the model: turnaround_sheet.py MODEL.glb --ruler --out turn.png. Find what is wrong and read its place off
 the ruler in that picture. Write a stroke there, run this and look at strokes.png. Then change a number and run it again.
 MODEL.glb is never changed, so strokes never add up, and the same strokes always give the same file.
-For a finer ruler, add --around X Y Z HEIGHT to turnaround_sheet.py. If you do not know a part's name, any unknown name lists them all.
+For a finer ruler, add --around X Y Z HEIGHT to turnaround_sheet.py. file_summary.py prints the name of every part.
 
     {"parts": {
        "Head": [
@@ -19,8 +19,9 @@ For a finer ruler, add --around X Y Z HEIGHT to turnaround_sheet.py. If you do n
 
 Works on any closed GLB in plain clay and one material, from any program. Numbers are meters. Y is up, the front faces +Z and
 the model's own left is +X. To write centimeters, add "unit": 0.01; it scales every length in the file. List strokes under the
-name of their part. Each one works on the clay the ones above it left. Other parts do not change, and neither do points out of
-a stroke's reach. Clay within a stroke gets as many triangles as it needs. A coarse model keeps its corners; "smooth" rounds them.
+name of their part, or GROUP/PART if several groups have a part of that name. Each one works on the clay the ones above it left.
+Other parts do not change, and neither do points out of a stroke's reach. Clay within a stroke gets as many triangles as it
+needs. A coarse model keeps its corners; "smooth" rounds them.
 
 Each stroke has a name, "from", "at", "wide" and one of these:
 
@@ -74,7 +75,7 @@ from PIL import Image
 from build_clay import curve, glb, known, numbers, opened, primitive, save
 from creases import normals_to_write
 from file_summary import misfits, textured
-from model import File, Part, Unreadable, facing, named, unit
+from model import File, Part, Unreadable, facing, listed, named, unit
 from picture import VIEWS, Camera, angle, draw, mark, on_paper, page, ruler, start
 from reference_overlay import SPOT
 from soft_clay import Clay, along, beside, between, blended, cast, gap, lifted, onto, sides, turned
@@ -101,7 +102,7 @@ def load(path, parts):
     for part, strokes in source["parts"].items():
         number, *more = named([part], parts)
         if more:
-            raise Unreadable(f"The model has {len(more) + 1} parts named {part}. Give strokes for one part at a time, and rename parts that share a name.")
+            raise Unreadable(f"{part} holds {len(more) + 1} parts: {listed(parts[n].title for n in (number, *more))}. Give strokes for one part at a time, and rename parts that share a name.")
         if not isinstance(strokes, list) or not strokes:
             raise Unreadable(f"{part} needs a list of one or more strokes. Add a stroke or remove the part.")
         wanted.setdefault(number, []).extend(read_stroke(part, i, s, unit) for i, s in enumerate(strokes, 1))
@@ -497,7 +498,7 @@ def brush(part, strokes, say):
     What a stroke did is its path, the points it reached, how far it moved them and `thinned`.
     """
     if (place := wrong(part, Clay(*part.welded))) is not None:
-        raise Unreadable(f"{part.name} already has a broken surface near {say(place)}. Repair it first. file_summary.py shows every spot.")
+        raise Unreadable(f"{part.title} already has a broken surface near {say(place)}. Repair it first. file_summary.py shows every spot.")
     # Shading that rounds off a sharp edge only fits large triangles. If it does not fit in the end, the strokes start again from shading that does.
     for shading in [None] if part.normals is None else [part.shading[part.whole], None]:
         states, landed, kept = [Clay(*part.welded, shading)], [], []
@@ -568,7 +569,7 @@ def confirm_plain(file, part):
         ("more than one material", len({piece.get("material") for piece in old}) > 1),
         ("bones or shape keys", any("targets" in piece or "JOINTS_0" in piece["attributes"] for piece in old))) if is_so]
     if found:
-        raise Unreadable(f"{part.name} has {' and '.join(found)}. The brush only works on plain clay in one material.")
+        raise Unreadable(f"{part.title} has {' and '.join(found)}. The brush only works on plain clay in one material.")
 
 
 def put(file, part, clay):
@@ -643,7 +644,7 @@ def brush_clay(model, source, out, picture=None):
             line += f" and moved the clay up to {say(most)}." if most else "."
             said.append(line + (f" Warning: it thinned the wall from {say(was)} to {say(left)}." if left < was / 2 else ""))
         if anew:
-            said.append(f"{part.name}: its old shading no longer fit the new shape, so the whole part was reshaded.")
+            said.append(f"{part.title}: its old shading no longer fit the new shape, so the whole part was reshaded.")
         if picture:
             rows += show(part, strokes, states, landed, meters, [p for p in file.parts if p is not part])
     save(out, glb(file.json, file.bytes))
