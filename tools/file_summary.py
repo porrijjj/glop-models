@@ -20,7 +20,7 @@ LEAN = 25        # degrees. Every way to smooth or crease that we tried stays un
 
 def looks(parts):
     """Why the clay is not plain, and the colors it uses."""
-    found = [f"{p.name} has painted color" for p in parts if p.painted]
+    found = [f"{p.title} has painted color" for p in parts if p.painted]
     colors = []
     for material in (m for p in parts for m in p.materials):
         base = (material or {}).get("pbrMetallicRoughness", {})
@@ -100,21 +100,17 @@ def file_summary(args, parts):
     wide, tall, deep = map(length, high - low)
     about, spots, faulty, crossed, odd = [], [], [], [], []
     groups = list(dict.fromkeys(p.group for p in parts))
-    headed = {p.group for p in parts if p.name != p.group[1]}  # these list their solids under a heading
-    first = {p.group: p for p in reversed(parts)}
     for p in sorted(parts, key=lambda p: groups.index(p.group)):
-        if p.group in headed and p is first[p.group]:
-            about.append(f"{p.group[1]}:")
         found, shape = surface(p)
         found = {k: v for k, v in {**found, MISFIT: misfits(p)}.items() if len(v)}
         spots += faults(found, np.ptp([low, high], 0).max() / 50) if found else []
-        text = f"{'- ' * (p.group in headed)}{p.name}: {len(p.faces):,} triangles, {many(len(np.unique(shape)), 'shape')}. "
+        text = f"{p.title}: {len(p.faces):,} triangles, {many(len(np.unique(shape)), 'shape')}. "
         digits = max(0, 3 - int(np.floor(np.log10(max(np.ptp(bounds([p]), 0).max(), 1e-9)))))  # to a thousandth of its size or finer
         wrong = [f"{many(len(v), k)} near {' '.join(f'{x:.{digits}f}' for x in v[0].reshape(-1, 3).mean(0))}" for k, v in found.items()]
         about.append((text + ", ".join(wrong) + ".", TROUBLE) if wrong else text + "Closed.")
-        crossed += [p.name] if CROSSING in found else []
-        odd += [p.name] if MISFIT in found else []
-        faulty += [p.name] if found.keys() - {CROSSING, MISFIT} else []
+        crossed += [p.title] if CROSSING in found else []
+        odd += [p.title] if MISFIT in found else []
+        faulty += [p.title] if found.keys() - {CROSSING, MISFIT} else []
     plain, colors = looks(parts)
     if len(colors) > 1:
         plain.append(f"{len(colors)} different colors")
@@ -128,7 +124,7 @@ def file_summary(args, parts):
         facts.append("Every surface is closed, with no flipped, folded or crossing faces.")
     if odd:
         facts.append((f"Stored normals do not fit the shape: {', '.join(odd)}.", TROUBLE))
-    if bare := [p.name for p in parts if p.normals is None or np.isnan(p.normals).any()]:
+    if bare := [p.title for p in parts if p.normals is None or np.isnan(p.normals).any()]:
         facts.append(f"No stored normals, shaded flat: {', '.join(bare)}.")
     facts += [(f"Clay is not plain: {', '.join(plain)}.", TROUBLE) if plain else "Clay is plain.", *about]
 

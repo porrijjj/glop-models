@@ -6,11 +6,13 @@ python turned_part.py MODEL.glb --turn Body Hair --pin 0 1.46 0 x --end 0 1.7 0 
 
 Preview only: no model file is written, and whether a cut is right is for you to decide against the reference.
 
-Name a part, group or file, or GROUP/PART where several groups have that part. After --turn or --against, name every part
-that moves together, such as a hand with its arm; unnamed parts stay still.
+Name a file, group or part, which means everything in it. If a name is in several places, put the names above it before it:
+GROUP/PART, FILE/GROUP or FILE/GROUP/PART. After --turn or --against, name every part that moves together, such as a hand
+with its arm; unnamed parts stay still.
 
 --pin sets the turning axis in the easiest form:
-  NAME          a round, straight part (pin, disc, shaft or ring); its axis is found from its shape
+  NAME          a round, straight part (pin, disc, shaft or ring); its axis is found from its shape. A half ring or hook works
+                if it reaches about halfway around the pin (170°), and anything that reaches less, like a curved plate, does not
   X Y Z x       a point on the pin (from turnaround_sheet.py --ruler) and axis x, y or z
   X Y Z X Y Z   two points along an angled pin
   NAME x        the center of any part (such as a ball) and axis x, y or z
@@ -35,7 +37,9 @@ end of what moves. List the bending body first after --turn; parts listed after 
 Limits (what it misses):
   - cuts thinner than the two sizes named on the page: one between the angles drawn, and one beside clay that overlaps or
     touches at rest
-  - a buried end that is thinner than the size named there, rounded, or in the open for less than a degree on the way
+  - a buried end that is thinner than the size named there, rounded, or in the open for less than a degree on the way. Where
+    only a strip of an end comes out, as in a gap between two parts, it can be missed or told a degree or two late while
+    the strip is narrower than about a thirtieth of the end
   - a second place where the same two parts cut, if it is neither the first nor the deepest at that angle
   - a part cutting into itself or into another part turning with it
   - a gap opening without a flat end showing (such as a rounded end leaving a hollow socket; watch the pictures)
@@ -50,8 +54,8 @@ from manifold3d import Manifold, OpType
 from PIL import ImageDraw
 
 from cross_sections import COLORS
-from model import Unreadable, bounds, facing, joined, named, spread, unit
-from part_contacts import apart, close_ups, contact, corners, ends, inside, measurable, nearest_face, not_measured, placed, titles
+from model import Unreadable, bounds, facing, joined, listed, named, spread, unit
+from part_contacts import apart, close_ups, contact, corners, ends, inside, measurable, nearest_face, not_measured, placed
 from picture import INK, LIGHT, PAPER, TROUBLE, Camera, close, close_up, closeness, command, draw, draw_all, in_rows, length, on_paper, page, ruler, run
 from soft_clay import gap, sides
 from surface import EXACT
@@ -61,8 +65,10 @@ FINE = 1000      # circles across what turns
 CLOSELY = 0.01   # degrees between the last angle seen free and the first that cuts
 BESIDE = 3       # circles that a cut beside clay that overlaps at rest can be wide and still be missed
 DRAWN = 4        # places on the page
+SPOTS = 1024     # looked at on every buried end
 CLOSE = 458      # pixels across a picture of one place
 ROUND = 10       # degrees a face may lean off a round form
+HALFWAY = 170    # degrees a round part has to reach around its line. A half ring as sculpted can be a little short of 180
 STILL = "#bab4ac"
 
 
@@ -95,10 +101,11 @@ def round_axis(part):
     place = center + size * place
     if left[1] < 5e-3:
         return place, None
-    # A plate that is a little curved is round too, around a line far beside it. The line of a ring or hook goes through its own box.
-    low, high = np.reshape([points[np.unique(faces)].min(0), points[np.unique(faces)].max(0)], (2, 3)) + np.outer([-0.02, 0.02], [size] * 3)
-    into, out = np.sort((np.stack([low, high]) - place) / np.where(way, way, 1e-300), 0)
-    return (place, way * np.sign(way[np.abs(way).argmax()])) if into.max() <= out.min() else None
+    # A curved plate is round too, around a line beside it. Only what reaches about halfway around its line can hold something there.
+    x, y = np.linalg.svd(way[None])[2][1:] @ (points[np.unique(faces)] - place).T
+    around = np.sort(np.degrees(np.arctan2(y, x)))
+    open_side = np.diff(np.r_[around, around[0] + 360]).max()
+    return (place, way * np.sign(way[np.abs(way).argmax()])) if 360 - open_side >= HALFWAY else None
 
 
 @dataclass
@@ -139,10 +146,10 @@ def find_pin(words, parts):
     if way is not None:
         return Pin(np.mean(bounds([parts[n] for n in some]), 0), way)
     if len(some) > 1:
-        raise Unreadable(f"{words[0]} holds several parts: {', '.join(parts[n].name for n in some)}. Name the round one after --pin.")
+        raise Unreadable(f"{words[0]} holds several parts: {listed(parts[n].title for n in some)}. Name the round one after --pin.")
     found = round_axis(parts[some[0]])
     if not found or found[1] is None:
-        raise Unreadable(f"{words[0]} is {'a ball, which turns any way' if found else 'not round enough to find its axis'}. "
+        raise Unreadable(f"{words[0]} is {'a ball, which turns any way' if found else 'not round enough to find its axis, or reaches less than halfway around it'}. "
                          f"Add x, y or z to turn around its middle along that axis, or give two places on the pin: X Y Z X Y Z.")
     return Pin(*found)
 
@@ -309,7 +316,7 @@ class Move:
         self.way[named(args.turn, parts)] = 1
         for n in named(args.against, parts):
             if self.way[n] > 0:
-                raise Unreadable(f"{parts[n].name} is named after both --turn and --against. Name it once.")
+                raise Unreadable(f"{parts[n].title} is named after both --turn and --against. Name it once.")
             self.way[n] = -1
         self.hidden = named(args.hide, parts)
         self.pin = find_pin(args.pin, parts)
@@ -354,7 +361,7 @@ def comes_out(move, solids, n, end, cell):
     """Every flat end of part `n` that is buried at rest in the parts that turn differently, all together, and comes into the open on the way."""
     along, others = ([k for k in solids if k != n and (move.way[k] == move.way[n]) == same] for same in (True, False))
     turns = {k: move.way[n] - move.way[k] for k in others}
-    for spots, ways, _ in ends(solids[n], BESIDE * cell) if others else ():
+    for spots, ways, _ in ends(solids[n], BESIDE * cell, SPOTS) if others else ():
         hair = ways * EXACT * move.size * 4
         for k in along:  # what goes along covers its spots all the way
             left = ~inside(spots + hair, solids[k])
@@ -499,7 +506,7 @@ def turned_part(args, parts):
 
     def degrees(turn):
         return f"{round(turn, 1) + 0.0:g}°"
-    names, place = titles(parts), placed(parts)
+    names, place = [p.title for p in parts], placed(parts)
 
     # The whole move, a row for every view, with every angle that was asked for.
     poses = {stop: move.at(stop) for stop in stops}
@@ -564,7 +571,7 @@ def turned_part(args, parts):
     if pair:
         facts.append(f"Closest parts that never cut in, at the angles drawn: {' + '.join(names[n] for n in pair)} ({length(far, 2)} apart at {degrees(stop)}).")
     if over is not None:
-        facts.append((f"Most of what turns is hidden. Add --hide \"{'/'.join(parts[over].path)}\" to leave that out of the pictures. It is still measured.", TROUBLE))
+        facts.append((f"Most of what turns is hidden. Add --hide \"{names[over]}\" to leave that out of the pictures. It is still measured.", TROUBLE))
     if words:
         facts.append(f"{f'The first {DRAWN} places are shown with only their' if len(words) > DRAWN else 'Each place is shown with only its'} two parts: at rest, turned, and sliced straight down. Dark shading marks where both overlap. "
                      "A red ring on untouched clay points to a spot hidden behind it." + " The printed text lists every place." * (len(words) > DRAWN))

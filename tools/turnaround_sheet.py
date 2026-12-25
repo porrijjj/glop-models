@@ -31,7 +31,7 @@ from pathlib import Path
 
 from camera import between
 from cross_sections import colors
-from model import Unreadable, read
+from model import Unreadable, read, told_apart
 from picture import LIGHT, OTHER_LIGHT, TROUBLE, Camera, angle, close, close_up, command, draw_all, frame, in_rows, legend, length, on_paper, page, ruler, run, shown, solid
 from reference_overlay import load, window
 
@@ -40,18 +40,6 @@ RAISED = [(yaw, 30) for yaw in range(45, 360, 90)]
 LARGE = 694  # pixels
 ENDS = [(0, 90), (0, -90), (45, -30), (225, -30)]
 OUTLINES = LEVEL[:4] + RAISED  # opposite level views have the same outline, mirrored
-
-
-def told_apart(versions):
-    """A short name for each version: its folder if that is enough, or else also its files, then the folders above."""
-    names = [""] * len(versions)
-    ways = [zip(*([p.name or p.anchor for p in (f.parent, f.with_suffix(""), *f.parent.parents)] for f in map(Path.resolve, files))) for files in versions]
-    for level in zip(*([" + ".join(sorted(set(some))) for some in way] for way in ways)):
-        if len(set(level)) > 1:
-            names = [f"{name}, {part}".strip(", ") for name, part in zip(names, level)]
-        if len(set(names)) == len(names):
-            return names
-    raise Unreadable("The same version is given twice. Give a separate file (or set of part files) for each version.")
 
 
 def read_earlier(name, files, only):

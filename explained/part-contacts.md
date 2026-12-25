@@ -14,7 +14,7 @@ Think of holding a magnifying glass up to the tightest spot where two parts meet
 ## What comes first
 
 1. **Open ends that stop short:** a flat cut end (such as the root of a hair lock, the end of a strap, or the cut end of a scarf's tail) is usually buried inside another part, pressed flat against it, or hanging free. When one stops just short of another part with a gap you can see into, it appears first, and a red line at the top says how many were found.
-2. **Parts touching nothing:** a floating part, like a short scarf tail sitting off the back, is named at the top and shown beside its nearest neighbor. Moving parts with intentional room around them appear here too, which can be right.
+2. **Parts touching nothing:** a floating part, like a short scarf tail sitting off the back, is named at the top and shown beside its nearest neighbor. "Not touching any other part" is right for what is meant to hang or turn free, and a fault only where the reference shows contact.
 3. **The closest contact for every two parts:** each pair of parts appears once where they are closest to just touching, because a tiny gap or shallow overlap is where mistakes hide.
 4. **All remaining pairs:** shown after that, closest to touching first.
 
