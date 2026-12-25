@@ -24,7 +24,7 @@ relative distances and outline curves.
   pictures  "file" is looked for beside the marks file. "mirror" true flips a picture taken from the other side. "off" is the
             mark margin in pixels (defaults to 1% of the widest point span).
             A picture on a transparent background uses its own silhouette. For any other, trace solid form (not loose hair) in
-            "outline": pixels in order, about 20 or more, closer together on tight curves.
+            "outline": about 20 pixels or more in order, closer together on tight curves, at least 150 pixels long in all.
 
 Each curve angle is measured between two straight lines, drawn from the middle of the circle to where the outline leaves it on
 each side (0° is a straight outline). Each circle spans one sixteenth of the outline on either side, and a matching curve up
