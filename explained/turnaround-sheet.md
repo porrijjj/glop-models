@@ -27,6 +27,10 @@ Because every frame shares one scale, lopsided flippers, a sunken back or a flip
 
 Putting earlier rounds side by side with the latest clay in the same frame makes regressions easy to spot. Fixing one fault often softens or shifts something nearby that was already right, and seeing every version from the same camera at one scale shows at a glance what improved and what slipped.
 
+You can also place a reference picture right beside a close-up and earlier rounds, all at the same size in one frame. Seeing only earlier and newer clay can fool you when the newer clay looks better yet still misses the design; putting the reference beside both shows what improved and what is still wrong. You pick which part of the model and which part of the picture to show, along with which angle the picture is seen from (for an angled picture, Reference overlay can work out those settings for you). When the clay beside it is turned to another angle, a red caption warns that the picture is seen from a different side.
+
+![The painted reference penguin head sits beside an earlier round and the newest clay round at one size. The newest round adds the eyes and looks better, while the reference shows the beak is too long in both.](turnaround-reference.png)
+
 ## What a turnaround sheet leaves out
 
-A turnaround shows the clay by itself with no reference picture beside it, so it will not tell you whether proportions match a concept. It also cannot look inside hidden contacts where two parts overlap beneath the surface.
+Without a reference picture, a turnaround shows only the clay. Even with a reference picture placed beside a close-up, the picture is only there to look at: nothing is lined up or measured, a wrong angle or crop is not caught, and a picture with strong perspective never matches the flat clay view exactly (for outlines laid directly over the picture, use Reference overlay). A turnaround also cannot look inside hidden contacts where two parts overlap beneath the surface.
