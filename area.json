@@ -61,8 +61,8 @@
     {
       "id": "refine",
       "name": "Refinement",
-      "goal": "Shape smaller forms, plane breaks and surface relief on established volumes.",
-      "done": "Smaller forms and relief match the reference over the approved volumes. Preserve neighbors and keep geometry needed for profile, deformation or clearance. Decide what to bake later.",
+      "goal": "Shape medium and small forms, plane breaks and surface relief on the approved Blockout volumes.",
+      "done": "Medium and small forms that show at the closest camera distance are present, run the right way and match the reference over the approved Blockout. The approved outline, proportions, contacts and expression are kept, apart from changes the Blockout review notes asked for. Every shape remains a closed surface in one neutral, opaque clay, what waits for Materials is written down, and what to bake is decided at Game mesh.",
       "holds": "one"
     },
     {
@@ -179,7 +179,7 @@
     {
       "id": "cards",
       "name": "Cards",
-      "about": "Hair, fur or leaves that will become flat cards in the game mesh, so Blockout shapes the bare form first and then the solid outer volume the cards must fill. Hair or leaves that stay solid shapes, such as sculpted clumps or a stylized hairdo, do not need this tag.",
+      "about": "Hair, fur or leaves that will become flat cards in the game mesh, so Blockout shapes the bare form first and then the solid outer volume the cards must fill, and Refinement gives that volume its main locks, clumps and gaps. Hair or leaves that stay solid shapes, such as sculpted clumps or a stylized hairdo, do not need this tag.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
@@ -231,13 +231,14 @@
     {
       "id": "looks-like-reference",
       "name": "Looks like the reference",
-      "proves": "The reviewer confirms the model matches its reference set in proportions, landmarks, curves and the forms between them: directly across matching views for turnaround or angled references, within shared relative proportions and curves for unrelated natural views, or matching the given view with believable depth and hidden sides for a single view.",
+      "proves": "The reviewer confirms the model matches its reference set in proportions, landmarks, curves, and the forms and relief visible at the closest camera distance: directly across matching views for turnaround or angled references, within shared relative proportions and curves for unrelated natural views, or matching the given view with believable depth and hidden sides for a single view.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "on": [
         "whole",
@@ -263,13 +264,14 @@
     {
       "id": "holds-through-turn",
       "name": "Holds volume through turn",
-      "proves": "The reviewer confirms the volume reads right all around, from a raised angle, and from an angle chosen after handoff.",
+      "proves": "The reviewer confirms the volume and sculpted forms read right all around, from a raised angle, and from an angle chosen after handoff.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "on": [
         "whole",
@@ -301,7 +303,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "on": [
         "whole",
@@ -333,7 +336,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "on": [
         "whole",
@@ -361,7 +365,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "tags": [
         "multi-part"
@@ -391,13 +396,14 @@
     {
       "id": "clay-from-shapes",
       "name": "Clay from shapes",
-      "use": "Turns a short list of soft and hard shapes into a closed, plain clay model with separate parts. Use it as one way to shape a Blockout by adjusting dimensions and re-running until the silhouette and volume match.",
+      "use": "Turns a short list of soft and hard shapes into a closed, plain clay model with separate parts. Use it as one way to shape a Blockout or cut crisp hard-surface details in Refinement by adjusting dimensions and re-running until the silhouette and volume match.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/build_clay.py",
       "args": "SOURCE.json --out MODEL.glb",
@@ -419,13 +425,14 @@
     {
       "id": "clay-brush",
       "name": "Clay brush",
-      "use": "Pushes, pulls, swells, sinks or smooths one local spot on a plain clay model with a soft edge while leaving the rest untouched. Use it to fix a small local fault like a dent or flat cheek without reshaping the whole model.",
+      "use": "Pushes, pulls, swells, sinks or smooths local spots with a soft edge, or presses sharp creases and pinches sharp ridges along a path, on a plain clay model while leaving the rest untouched. Use it to fix small local faults (like a dent or flat cheek) or to sculpt folds, wrinkles, seams and crisp plane edges without reshaping the whole model; for wrong overall proportions or straight seams on hard surfaces, reshape or cut in Clay from shapes.",
       "types": [
         "static-mesh",
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/brush_clay.py",
       "args": "MODEL.glb STROKES.json --out NEW.glb --show strokes.png",
@@ -443,6 +450,10 @@
           "name": "Soft fade and reach"
         },
         {
+          "path": "explained/brush-crease.png",
+          "name": "Scarf fold and sharp ridge"
+        },
+        {
           "path": "explained/brush-cannot-fix-boxy.png",
           "name": "Rounder, but lumpy"
         }
@@ -457,7 +468,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/turnaround_sheet.py",
       "args": "MODEL.glb --angle YAW ELEVATION --out turnaround.png",
@@ -489,7 +501,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/reference_overlay.py",
       "args": "MODEL.glb --marks marks.json --out match.png",
@@ -517,7 +530,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/picture_on_clay.py",
       "args": "MODEL.glb --marks marks.json --out picture-on-clay.png",
@@ -545,7 +559,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/shape_comparison.py",
       "args": "MODEL.glb --marks marks.json --yaw 90 --out shape.png",
@@ -577,7 +592,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "tags": [
         "turnaround-views",
@@ -614,7 +630,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/cross_sections.py",
       "args": "MODEL.glb --out sections.png",
@@ -642,7 +659,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "tags": [
         "multi-part"
@@ -669,7 +687,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/part_contacts.py",
       "args": "MODEL.glb --out contacts.png",
@@ -697,7 +716,8 @@
         "skeletal-mesh"
       ],
       "stages": [
-        "blockout"
+        "blockout",
+        "refine"
       ],
       "script": "tools/file_summary.py",
       "args": "MODEL.glb --out summary.png",

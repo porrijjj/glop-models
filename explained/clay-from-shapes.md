@@ -1,4 +1,4 @@
-Think of pressing soft clay balls and rolls together until they melt into a toy, with crisp shapes alongside them where sharp edges belong. It is one way to shape a Blockout, never the only one.
+Think of pressing soft clay balls and rolls together until they melt into a toy, with crisp shapes alongside them where sharp edges belong. It is one way to shape a Blockout or cut crisp hard-surface details in Refinement, never the only one.
 
 ![Simple soft balls and curved limbs blend into the finished penguin clay.](clay-shapes-to-penguin.png)
 
@@ -12,7 +12,7 @@ Shapes can melt smoothly into each other for organic forms like a belly, head or
 
 - **Fast proportion tweaks:** changing a few numbers reshapes the model cleanly while keeping earlier parts aligned.
 - **Repeatable output:** the exact same shape list always makes the exact same clay file.
-- **Ready for review:** exports come out in plain matte gray with closed surfaces, and parts can be saved together or one by one.
+- **Clean exports:** exports come out in plain matte gray with closed surfaces, and parts can be saved together or one by one.
 
 ## Where another tool is a better fit
 
