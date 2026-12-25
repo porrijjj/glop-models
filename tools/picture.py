@@ -125,7 +125,7 @@ def draw(parts, camera, size, crop=None, paint=None):
     how many times larger, and the width and height of the finished picture, after zooming. `paint` has a color for every part.
     """
     left, top, zoom, w, h = crop or (0, 0, 1, *size)
-    shows = shown((round(w), round(h)), (left, top, zoom), astuple(camera), size)
+    shows = [(*view, [p.name for p in parts]) for view in shown((round(w), round(h)), (left, top, zoom), astuple(camera), size)]
     w, h, zoom = round(w * SMOOTH), round(h * SMOOTH), zoom * SMOOTH
     axes = camera.axes()
     nearest, color = np.full(w * h, -np.inf), np.zeros((w * h, 4))
@@ -152,7 +152,8 @@ def draw(parts, camera, size, crop=None, paint=None):
 
 
 def shown(size, crop, camera=None, whole=None):
-    """What a picture shows, kept in its file so a pixel of it can be found on the model, or without a camera in the reference."""
+    """What a picture shows, kept in its file so a pixel of it can be found on the model, or without a camera in the reference. `whole` is the size of
+    the whole picture, or for a reference that was turned back from its mirror image, how wide it is."""
     return [(0, 0, *size, crop, camera, whole)]
 
 
@@ -436,6 +437,8 @@ def run(tool, ap):
         sheet, words, fine = tool(args, read(args.models, args.only))
         note = PngInfo()
         note.add_text("views", json.dumps(sheet.info.get("views", ()), default=float))
+        if args.only:
+            note.add_text("only", "yes")
         try:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             sheet.save(args.out, pnginfo=note)

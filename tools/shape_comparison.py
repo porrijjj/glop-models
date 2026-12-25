@@ -22,8 +22,9 @@ relative distances and outline curves.
   pairs     Pairs of points to compare, like [["crown", "chin"]]. Leave out to compare every pair.
   outline   Points where the compared outline starts and ends. Add a point between them if it wraps the wrong way around.
             Start and end well past the curves you want to inspect. Leave out to compare distances only.
-  pictures  "file" is looked for beside the marks file. "mirror" true flips a picture taken from the other side. "off" is the
-            mark margin in pixels (defaults to 1% of the widest point span).
+  pictures  "file" is looked for beside the marks file. "mirror": true turns a mirror image back, or a
+            picture taken from the other side. Its pixels stay those of the file. "off" is the mark margin in pixels
+            (defaults to 1% of the widest point span).
             A picture on a transparent background uses its own silhouette. For any other, trace solid form (not loose hair) in
             "outline": about 20 pixels or more in order, closer together on tight curves, at least 150 pixels long in all.
 
@@ -41,7 +42,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from build_clay import known, numbers
+from build_clay import numbers
 from camera import every_part, open_marks, read_point
 from cross_sections import COLORS
 from model import Unreadable, bounds
@@ -120,7 +121,6 @@ def degrees(bends, side):
 
 def read_marks(path, parts):
     marks = open_marks(path)
-    known("The marks", marks, ["points", "base", "pairs", "outline", "pictures"])
     names = list(marks["points"])
     marks["points"] = {name: read_point(f'"{name}" on the model', at, path.parent, parts) for name, at in marks["points"].items()}
 
@@ -137,19 +137,15 @@ def read_marks(path, parts):
     if not isinstance(pairs, list):
         raise Unreadable('"pairs" must be a list of pairs of points.')
     marks["pairs"] = [chosen(f"Pair {i}", list(p) if isinstance(p, tuple) else p, 2, 2) for i, p in enumerate(pairs, 1)]
-    marks["pictures"] = [read_picture(path.parent, given, names, marks) for given in marks["pictures"]]
+    marks["pictures"] = [read_picture(path.parent, given, marks) for given in marks["pictures"]]
     return marks
 
 
-def read_picture(folder, given, names, marks):
+def read_picture(folder, given, marks):
     file = Path(given["file"])
-    known(file.name, given, ["file", "points", "directions", "outline", "mirror", "off"])
-    known(f'"points" of {file.name}', given["points"], names)
     for name in [*marks["base"], *marks["outline"]]:
         if name not in given["points"]:
             raise Unreadable(f"{file.name} needs {name}, as it is part of the base or the outline.")
-    if given.get("mirror", False) not in (True, False):
-        raise Unreadable(f'{file.name}: "mirror" must be true or false.')
     points = {name: complex(*read_point(f"{file.name}: {name}", at, folder)) for name, at in given["points"].items()}
     off = numbers(f'{file.name}: "off"', given["off"], least=0) if "off" in given else OFF * widest(points)
     shape, line, wanted = Shape(file.name, points, off, path=folder / file, picture=load(folder / file), mirror=given.get("mirror", False)), given.get("outline"), marks["outline"]

@@ -2,12 +2,13 @@
 import json
 from dataclasses import replace
 from itertools import product
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from build_clay import known, numbers, opened
-from model import Unreadable, read
+from model import Unreadable, bounds, read
 from picture import SIDES, Camera, length, spare
 from soft_clay import cast
 
@@ -24,10 +25,33 @@ def open_marks(path):
     marks = opened(path)
     if not isinstance(marks, dict) or not isinstance(marks.setdefault("points", {}), dict) or not isinstance(marks.get("pictures"), list) or not marks["pictures"]:
         raise Unreadable('The marks file needs a "pictures" list with one or more pictures, and "points" on the model unless it only uses "directions".')
+    known("The marks file", marks, ["points", "base", "pairs", "outline", "pictures"])
+    files = set()
     for i, given in enumerate(marks["pictures"], 1):
         if not isinstance(given, dict) or not isinstance(given.get("file"), str) or not ("points" in given or "directions" in given) or not isinstance(given.setdefault("points", {}), dict):
             raise Unreadable(f'Picture {i} needs a "file" name and its "points" or "directions".')
+        name, file = Path(given["file"]).name, (path.parent / given["file"]).resolve()
+        known(name, given, ["file", "points", "directions", "outline", "mirror", "off"])
+        known(f'"points" of {name}', given["points"], list(marks["points"]))
+        if not isinstance(given.get("mirror", False), bool):
+            raise Unreadable(f'{name}: "mirror" must be true or false.')
+        ways = given.setdefault("directions", {})
+        if not isinstance(ways, dict) or not all(isinstance(lines, list) and all(isinstance(line, list) and len(line) == 2 for line in lines) for lines in ways.values()):
+            raise Unreadable(f'"directions" of {name} needs a list of lines for each direction, and two pixels for each line.')
+        known(f'"directions" of {name}', ways, WAYS)
+        if file in files:
+            raise Unreadable(f"{path.name} lists {name} twice. Put the second set of marks in a marks file of its own.")
+        files.add(file)
     return marks
+
+
+def marks_of(path, reference):
+    """The marks file, and what it says about this picture."""
+    marks = open_marks(path)
+    given = next((g for g in marks["pictures"] if (path.parent / g["file"]).resolve() == reference.resolve()), None)
+    if not given:
+        raise Unreadable(f"{path.name} has no marks for {reference.name}. Its pictures: {', '.join(g['file'] for g in marks['pictures'])}.")
+    return marks, given
 
 
 def read_point(what, at, folder, parts=None):
@@ -37,14 +61,21 @@ def read_point(what, at, folder, parts=None):
     pixel, sheet = numbers(what, at[:2], 2), folder / at[2]
     try:
         with Image.open(sheet) as picture:
-            views = json.loads(picture.info["views"])
+            views, only = json.loads(picture.info["views"]), "only" in picture.info
     except KeyError:
         raise Unreadable(f"{sheet.name} has no saved camera data. Use a sheet saved directly by one of these tools.") from None
     except (OSError, SyntaxError, ValueError):
         raise Unreadable(f"Could not read the picture {sheet.name}.") from None
-    for left, top, wide, tall, (*corner, zoom), camera, size in views:
+    for left, top, wide, tall, (*corner, zoom), camera, size, *names in views:
         if 0 <= pixel[0] - left < wide and 0 <= pixel[1] - top < tall and bool(camera) == bool(parts):
             pixel = corner + (pixel - (left, top)) / zoom
+            if parts and names:  # another part can hide what the sheet shows
+                gone = set(names[0]) - {p.name for p in parts}
+                if gone and only:
+                    raise Unreadable(f"{what} was marked on {sheet.name}, drawn with --only from parts the model no longer has: {', '.join(sorted(gone))}. Render that sheet again.")
+                parts = parts if gone else [p for p in parts if p.name in names[0]]
+            elif size and not parts:  # a picture turned back from its mirror image
+                pixel = (size, 0) + pixel * (-1, 1)
             places = seen_at(parts, Camera(*camera), size, pixel + NEAR / zoom) if parts else pixel[None]
             if (hit := np.isfinite(places).all(1)).any():
                 return places[hit.argmax()]
@@ -56,25 +87,19 @@ def every_part(args, parts):
     return read(args.models) if getattr(args, "only", None) else parts
 
 
-def read_pair(path, reference, parts, out):
+def read_pair(path, reference, parts, out, wide):
     """What the marks say about this picture: the places on the model by name, their pixels, and the way and two pixels of each line. Without a
-    model, only the lines."""
-    marks, folder = open_marks(path), path.parent
-    given = next((g for g in marks["pictures"] if (folder / g["file"]).resolve() == reference.resolve()), None)
-    if not given:
-        raise Unreadable(f"{path.name} has no marks for {reference.name}. Its pictures: {', '.join(g['file'] for g in marks['pictures'])}.")
-    known(f'"points" of {reference.name}', given["points"], list(marks["points"]))
+    model, only the lines. The marks of a mirrored picture come turned back, as it is `wide` pixels wide."""
+    (marks, given), folder = marks_of(path, reference), path.parent
     given = given if parts else {**given, "points": {}}
-    ways = given.get("directions", {})
-    known(f'"directions" of {reference.name}', ways, WAYS)
-    if not all(isinstance(lines, list) and all(isinstance(line, list) and len(line) == 2 for line in lines) for lines in ways.values()):
-        raise Unreadable(f'"directions" of {reference.name} needs a list of lines for each direction, and two pixels for each line.')
-    lines = [(WAYS.index(way), ends) for way in WAYS for ends in ways.get(way, [])]
+    lines = [(WAYS.index(way), ends) for way in WAYS for ends in given["directions"].get(way, [])]
     spare(out, path, *[folder / at[-1] for at in [*marks["points"].values(), *given["points"].values(), *(at for _, ends in lines for at in ends)] if isinstance(at, list) and at and isinstance(at[-1], str)])
-    side = (-1 if given.get("mirror") else 1), 1, 1
-    return ({name: read_point(f'"{name}" on the model', marks["points"][name], folder, parts) * side for name in given["points"]},
-            np.array([read_point(f"{reference.name}: {name}", at, folder) for name, at in given["points"].items()]).reshape(-1, 2),
-            [(way, [read_point(f"{reference.name}: {WAYS[way]}", at, folder) for at in (ends[::-1] if side[0] < 0 and way == 0 else ends)]) for way, ends in lines])
+
+    def pixel(name, at):
+        at = read_point(f"{reference.name}: {name}", at, folder)
+        return (wide, 0) + at * (-1, 1) if given.get("mirror") else at
+    return ({name: read_point(f'"{name}" on the model', marks["points"][name], folder, parts) for name in given["points"]},
+            np.array([pixel(name, at) for name, at in given["points"].items()]).reshape(-1, 2), [(way, [pixel(WAYS[way], at) for at in ends]) for way, ends in lines])
 
 
 def seen_at(parts, camera, size, pixels):
@@ -120,7 +145,7 @@ def seen_from(yaw, elevation, roll):
 class Search:
     """Turns, moves and scales a camera until it sees places on the model at their pixels, and the model's own directions along the lines of the
     picture. Far misses count less than their square, so one wrong mark cannot pull it far. A camera here is seven numbers: yaw, elevation, roll,
-    across, up, size, field of view. `lines` has a direction (0, 1 or 2 for x, y or z) and two pixels for each line."""
+    across, up, size, field of view. Two more can say how far the lens points beside the picture's middle, for a cropped picture. `lines` has a direction (0, 1 or 2 for x, y or z) and two pixels for each line."""
     def __init__(self, places, pixels, lines, size, held):
         self.places, self.pixels, self.size, self.held = places, pixels, size, held
         self.way, ends = np.array([way for way, _ in lines], int), np.array([ends for _, ends in lines], float).reshape(-1, 2, 2)
@@ -139,13 +164,13 @@ class Search:
 
     def off(self, x):
         """How far the camera sees each place from its pixel, and then the ends of each line from where its direction would put them."""
-        camera = self.camera(x)
+        camera, beside = self.camera(x), np.r_[x[7:], 0, 0][:2] * self.span
         try:
-            places = camera.project(self.places, self.size)[:, :2] - self.pixels if len(self.places) else self.pixels
+            places = camera.project(self.places, self.size)[:, :2] + beside - self.pixels if len(self.places) else self.pixels
         except Unreadable:  # inside the model
             places = np.full(self.pixels.shape, 1e6)
         ways = camera.axes()[self.way]
-        ways = ways[:, :2] + ways[:, 2:] * self.halfway * 2 * np.tan(np.radians(x[6]) / 2) / self.size[1]
+        ways = ways[:, :2] + ways[:, 2:] * (self.halfway - beside * (1, -1)) * 2 * np.tan(np.radians(x[6]) / 2) / self.size[1]
         return np.concatenate([places, (ways / np.maximum(np.linalg.norm(ways, axis=1, keepdims=True), 1e-9) * self.long - self.step) / 2 ** 0.5])
 
     def cost(self, off):
@@ -154,7 +179,7 @@ class Search:
     def slope(self, x, free):
         """How every miss changes with each free number."""
         here = self.off(x)
-        return np.stack([(self.off(x + step) - here) / 1e-5 for step in 1e-5 * np.eye(7)[free]], 2)
+        return np.stack([(self.off(x + step) - here) / 1e-5 for step in 1e-5 * np.eye(len(x))[free]], 2)
 
     def improve(self, x, free, steps, use=slice(None)):
         damp, off = 1e-2, self.off(x)[use]
@@ -171,7 +196,7 @@ class Search:
                 damp *= 6
             else:
                 break
-            x, off, damp = new, there, damp / 10
+            x, off, damp = new, there, max(damp / 10, 1e-9)  # two numbers can do the same, such as moving the lens and the camera without perspective
             if before - self.cost(off) < 1e-9 * before:
                 break
         return x, self.cost(off)
@@ -271,8 +296,8 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
     if not points and (len(lines) < 3 or len({way for way, _ in lines}) < 2):
         raise Unreadable("Too few lines to find a camera. Mark two or more lines along each of two or three directions.")
     search = Search(places, pixels, lines, size, held)
-    long, broad, deep = np.linalg.svd(places - search.middle, full_matrices=False)[1] if points else (1, 1, 1)
-    if search.span < 2 or long <= 1e-6 * np.abs(places).max(initial=0):
+    line, broad, deep = np.linalg.svd(places - search.middle, full_matrices=False)[1] if points else (1, 1, 1)
+    if search.span < 2 or line <= 1e-6 * np.abs(places).max(initial=0):
         raise Unreadable("All points sit at the same spot. Spread 8 or more points across width, height and depth.")
     search, (x, *others), free, used, follows = settle(search, lines)
     # Numbers a person can type. Only the place and size are fitted again.
@@ -290,7 +315,10 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
     poor = not search.careful(x, free) or follows is not None
     headline = (f"No clean camera match from {marks} (closest fit has an average miss of {miss:.1f} px" + (f", {miss / search.span:.1%} of the span across the points)." if points else ").")
                 if poor else f"Camera matched from {marks}: average miss {miss:.1f} px" + (f" ({miss / search.span:.1%} of the span across the points)." if points else "."))
-    middle = search.middle if points else camera.center
+    if points:
+        long, whole = np.ptp(pixels, 0).max(), np.concatenate([camera.project(p.points, size)[:, :2] for p in parts])
+    part = bool(points) and long < np.ptp(whole, 0).max() / 2  # then its middle counts, or else the model's
+    middle = search.middle if part else np.mean(bounds(parts), 0) if points else camera.center
     here = side(camera, middle)
     fine, wrong, about = [headline, f"Seen from {seen_from(*here, x[2])}."], [], []
     if worst := [i for i in np.argsort(-far, kind="stable")[:3] if far[i] >= 1]:
@@ -331,8 +359,8 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
                 stand.append(names[i])
                 tries = without(y, use)
             stand = f"Without {' and '.join(filter(None, [', '.join(stand[:-1]), *stand[-1:]]))}, the rest fit." if stand and search.careful(y, free, use) else "The misses are spread across many marks." if stand else ""
-            reason = ("Inspect the marks first. If they are right, a part is posed, the clay differs from the picture, or the picture is not drawn from one true camera."
-                      if points else "Inspect the marks first. If they are right, the edges are not truly parallel on the subject, or the picture is not drawn from one true camera.")
+            reason = ("Inspect the marks first. If they are right, a part is posed, the clay differs from the picture, or the picture is cropped or not drawn from one true camera."
+                      if points else "Inspect the marks first. If they are right, the edges are not truly parallel on the subject, or the picture is cropped or not drawn from one true camera.")
             wrong.append(" ".join(filter(None, [
                 f"Points and lines disagree{f' by {follows:.0f}°' if follows else ''}, so the camera follows the lines." if follows is not None else
                 "The camera set by hand does not fit these marks." if any(v is not None for v in held) else f"No single camera explains these {'marks' if points and lines else 'points' if points else 'lines'}.",
@@ -370,23 +398,31 @@ def find_camera(parts, points, pixels, lines, size, held, close=None):
             else:
                 about.append(f"O{text}")
 
+    if follows is None and held[3] != 0 and not wrong and search.worth.sum() > free.sum() + 3:
+        # In a cropped photo the lens points beside the middle. A clay with other proportions can look the same, so the camera is not changed for it.
+        loose = np.r_[free[:6], held[3] is None, True, True]
+        y = min((search.improve(np.r_[x[:6], held[3] or lens, 0, 0], loose, 80) for lens in (20, 45)), key=lambda t: t[1])[0]
+        less = average(search.off(y)[:n] if points else search.off(y))
+        if less < miss / 2 and search.worse([x], free, y, loose, 3):
+            wrong.append(f"The photo looks cropped, which bends the camera: with the lens pointing beside the picture's middle, the average miss is {less:.1f} px instead of {miss:.1f} px. "
+                         f"Use the uncropped photo. If it is whole, make sure the pixels are in the file's own size, and {'compare the proportions of the clay' if points else 'inspect the lines'}.")
+
     other = next((search.camera(o) for o in others if average(search.off(o)) < 1.3 * average(off) + 0.003 * search.span), None)
     if other:
         wrong.append(f"Camera is unreliable: another angle (--yaw {(other.yaw + 180) % 360 - 180:.0f} --elevation {other.elevation:.0f}) fits nearly as well. Pass the angle matching the picture, or add a point farther forward or back.")
     if free[:2].any() and (why := f"the marked points span only {search.span:.0f} px; use a larger picture." if search.span < 60 else
                            f"these lines fit many different angles; {'mark longer lines, farther apart' if len(set(search.way)) > 2 else 'add lines along the third direction'}." if many else
-                           "the marked points lie nearly in one straight line; add points off to the sides." if broad < 0.1 * long else
-                           "the marked points lie nearly in one flat plane; add points farther forward or back." if deep < 0.1 * long else ""):
+                           "the marked points lie nearly in one straight line; add points off to the sides." if broad < 0.1 * line else
+                           "the marked points lie nearly in one flat plane; add points farther forward or back." if deep < 0.1 * line else ""):
         wrong.append(f"Camera is unreliable: {why}")
 
     around, show, tall = None, middle, None
     if points:
-        long, whole = np.ptp(pixels, 0).max(), np.concatenate([camera.project(p.points, size)[:, :2] for p in parts])
-        if long < np.ptp(whole, 0).max() / 2:
+        if part:
             around, tall = np.round([*(pixels.min(0) + pixels.max(0)) / 2, 1.6 * long]).tolist(), 1.5 * search.span * meter
             about.append("Marked points cover only one part, so this camera match holds only for that part.")
         if close:  # as deep as the marks
-            show, tall = camera.place(close[:2], camera.project(middle[None], size)[0, 2], size), close[2] * meter
+            show, tall = camera.place(close[:2], camera.project(search.middle[None], size)[0, 2], size), close[2] * meter
             here = side(camera, show)
     if steady and not wrong:
         about.insert(0, steady)
