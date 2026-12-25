@@ -193,9 +193,9 @@ def depth_map(args, parts):
         raise Unreadable(f"--out would overwrite {args.depth.name}. Choose a different output path.")
     reference = load(args.reference)
     found = line_up(args, parts, reference)
-    area, notes = found.area, [found.fitted + (f" Subject is cut off at the {edges(found.cut)}." if found.cut.any() else "")]
-    if args.around:
-        area, close = close_area(args.around)
+    area, notes = found.area, [found.fitted + (f" Subject is cut off at the {edges(found.cut)}." if found.cut.any() else ""), *((text, TROUBLE) for text in found.wrong), *filter(None, [found.about])]
+    if around := args.around or found.around:
+        area, close = close_area(around)
         notes.append(close)
     photo, clay, here, there = compare(parts, found.camera, reference, args.box, area, found.known)
     model = closeness(parts, found.camera, reference.size, area, photo.size)
@@ -221,7 +221,7 @@ def depth_map(args, parts):
              *((heat(looks[name], stretch, least * span, clay), name) for name, (_, least) in SCALES.items())]
     legend = [(ImageOps.expand(Image.new("RGB", (150, 12), color), 1, UNSURE), name) for color, name in
               ((TROUBLE, "Model sticks out"), (MISSING, "Model sinks in"), (ALIKE, "Similar"), (UNSURE, "Cannot tell"))]
-    sheet = page("Depth map", [*notes, hint, view(args)], [*in_rows(tiles, 2 if photo.width > 0.6 * photo.height else 4), legend])
+    sheet = page("Depth map", [*notes, hint, view(found.camera)], [*in_rows(tiles, 2 if photo.width > 0.6 * photo.height else 4), legend])
     said = " ".join(note if isinstance(note, str) else note[0] for note in notes)
     return sheet, f"{args.out}: {said} {hint}", True
 

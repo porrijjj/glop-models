@@ -14,8 +14,9 @@ relative distances and outline curves.
        {"file": "two.jpg", "points": {"nose": [900, 610], "brow": [815, 440], "crown": [610, 250]}, "mirror": true,
         "outline": [[900, 610], [880, 570], [850, 510], [820, 455], [812, 410], [790, 350], [740, 300], [680, 265], [610, 250]]}]}
 
-  points    On the model, places in meters. In a picture, pixels from its top left corner. A picture can leave out a hidden
-            point, except points used in "base" or "outline".
+  points    On the model, [across, down, "sheet.png"] (a pixel from the top-left corner of any clay sheet saved by our tools)
+            or [x, y, z] in meters. In a picture, [across, down] pixels (or [across, down, "match.png"] off a saved overlay).
+            A picture can omit hidden points, except those used in "base" or "outline".
   base      Two points aligned across every picture. Every distance is shown as a share of the span between them. Pick two
             firm points far apart on the same solid form, away from any feature you doubt.
   pairs     Pairs of points to compare, like [["crown", "chin"]]. Leave out to compare every pair.
@@ -40,10 +41,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from build_clay import known, numbers, opened
+from build_clay import known, numbers
+from camera import every_part, open_marks, read_point
 from cross_sections import COLORS
 from model import Unreadable, bounds
-from picture import INK, PAPER, QUIET, SMOOTH, TROUBLE, Camera, closeness, command, draw, font, in_rows, mark, on_paper, page, pen_over, run, spare
+from picture import INK, PAPER, QUIET, SMOOTH, TROUBLE, Camera, closeness, command, draw, font, in_rows, labels, on_paper, page, pen_over, run, spare
 from reference_overlay import load
 
 TILT = 5       # degrees the camera of a picture can be off
@@ -116,13 +118,11 @@ def degrees(bends, side):
 
 # Reading the marks
 
-def read_marks(path):
-    marks = opened(path)
-    if not isinstance(marks, dict) or not isinstance(marks.get("points"), dict) or not isinstance(marks.get("pictures"), list) or not marks["pictures"]:
-        raise Unreadable('The marks need "points" on the model and a list of one or more "pictures".')
+def read_marks(path, parts):
+    marks = open_marks(path)
     known("The marks", marks, ["points", "base", "pairs", "outline", "pictures"])
     names = list(marks["points"])
-    marks["points"] = {name: numbers(f'"{name}" on the model', at, 3) for name, at in marks["points"].items()}
+    marks["points"] = {name: read_point(f'"{name}" on the model', at, path.parent, parts) for name, at in marks["points"].items()}
 
     def chosen(what, value, least, most):
         if not isinstance(value, list) or not least <= len(value) <= most or not all(isinstance(v, str) for v in value) or len(set(value)) < len(value):
@@ -137,22 +137,20 @@ def read_marks(path):
     if not isinstance(pairs, list):
         raise Unreadable('"pairs" must be a list of pairs of points.')
     marks["pairs"] = [chosen(f"Pair {i}", list(p) if isinstance(p, tuple) else p, 2, 2) for i, p in enumerate(pairs, 1)]
-    marks["pictures"] = [read_picture(path.parent, i, given, names, marks) for i, given in enumerate(marks["pictures"], 1)]
+    marks["pictures"] = [read_picture(path.parent, given, names, marks) for given in marks["pictures"]]
     return marks
 
 
-def read_picture(folder, place, given, names, marks):
-    if not isinstance(given, dict) or not isinstance(given.get("file"), str) or not isinstance(given.get("points"), dict):
-        raise Unreadable(f'Picture {place} needs a "file" and its "points".')
+def read_picture(folder, given, names, marks):
     file = Path(given["file"])
-    known(file.name, given, ["file", "points", "outline", "mirror", "off"])
+    known(file.name, given, ["file", "points", "directions", "outline", "mirror", "off"])
     known(f'"points" of {file.name}', given["points"], names)
     for name in [*marks["base"], *marks["outline"]]:
         if name not in given["points"]:
             raise Unreadable(f"{file.name} needs {name}, as it is part of the base or the outline.")
     if given.get("mirror", False) not in (True, False):
         raise Unreadable(f'{file.name}: "mirror" must be true or false.')
-    points = {name: complex(*numbers(f"{file.name}: {name}", at, 2)) for name, at in given["points"].items()}
+    points = {name: complex(*read_point(f"{file.name}: {name}", at, folder)) for name, at in given["points"].items()}
     off = numbers(f'{file.name}: "off"', given["off"], least=0) if "off" in given else OFF * widest(points)
     shape, line, wanted = Shape(file.name, points, off, path=folder / file, picture=load(folder / file), mirror=given.get("mirror", False)), given.get("outline"), marks["outline"]
     if wanted and line is not None:
@@ -355,39 +353,6 @@ def lines(picture, shapes, corner, zoom, thick):
     return at
 
 
-def labels(picture, points, places, half, found):
-    """A numbered circle at the place of each bend, then the points' names on top. `points` has where each one is.
-    A name stands to the right of its point, or to the left or lower where only that has room and is free of circles and other names."""
-    names, busy = [], []
-    for name, (x, y) in points.items():
-        kind = font(14, name)
-        long = kind.getlength(name)
-        room, tries = picture.width - 4 - long, []
-        for down in (max(y - 6, 16), min(y + 18, picture.height - 4)):
-            for left in [left for left in (x + 9, x - 9 - long) if 4 <= left <= room] or [min(max(x + 9, 4), max(room, 4))]:
-                along = [(left + t, down - 5) for t in np.linspace(0, long, int(long // 12) + 2)]
-                free = all(np.hypot(*(place - spot)) > half + 16 for place in places for spot in along) and all(np.hypot(*np.subtract(spot, b)) > 14 for b in busy for spot in along)
-                tries.append((not free, len(tries), left, down, along))
-        *_, left, down, along = min(tries)
-        names.append((name, kind, left, down))
-        busy += [(x, y), *along]
-    for place, (number, bend) in zip(places, found):
-        ring(picture, number, place, half, bend.doubt, busy)
-    for name, kind, x, y in names:
-        ImageDraw.Draw(picture).text((x, y), name, INK, kind, "ls", stroke_width=3, stroke_fill=PAPER)
-
-
-def ring(picture, number, at, half, doubt, busy):
-    """The number stands at the first corner that is free of names and other numbers."""
-    turn = np.exp(1j * np.linspace(0, 2 * np.pi, 49))
-    mark(picture, at + half * np.stack([turn.real, turn.imag], 1), TROUBLE, dashed=bool(doubt))
-    spots = np.clip(at + (half + 17) * 0.71 * np.array([(-1, -1), (1, -1), (-1, 1), (1, 1)]), (8, 10), np.subtract(picture.size, (8, 10)))
-    free = [min([28, *[np.hypot(*(spot - b)) for b in busy]]) for spot in spots]
-    x, y = spots[np.argmax(free)]
-    busy.append((x, y))
-    ImageDraw.Draw(picture).text((x, y), str(number), TROUBLE, font(20), "mm", stroke_width=3, stroke_fill=PAPER)
-
-
 def distances(views, others, marks, wide, several):
     """A row for every pair: how much longer or shorter it is than halfway between the pictures. Also says each in words."""
     rows, said = [], []
@@ -425,7 +390,7 @@ def distances(views, others, marks, wide, several):
 
 
 def shape_comparison(args, parts):
-    marks = read_marks(args.marks)
+    marks = read_marks(args.marks, every_part(args, parts))
     base, others = marks["base"], marks["pictures"]
     spare(args.out, args.marks, *[o.path for o in others])
     low, high = bounds(parts)
