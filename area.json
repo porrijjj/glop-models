@@ -708,6 +708,39 @@
       ]
     },
     {
+      "id": "turned-part",
+      "name": "Turned part",
+      "use": "Turns named parts around a pin and shows the clay at rest and turned, with close-ups and slices of every spot where a part cuts deeper into a neighbor or a buried flat end pulls out (from which angle, how deep and where). Use it before rigging to see whether a moving part jams, cuts a neighbor or opens a gap, and how much room it has; it can also bend one continuous surface (such as an arm or neck) as a rough look at what pokes through clothes or hair. It never saves a changed model and leaves the verdict to the reviewer; for contacts at rest, use Part contacts.",
+      "types": [
+        "static-mesh",
+        "skeletal-mesh"
+      ],
+      "stages": [
+        "blockout",
+        "refine"
+      ],
+      "script": "tools/turned_part.py",
+      "args": "MODEL.glb --turn PART --pin PIN --by DEGREES --out turned.png",
+      "files": [
+        {
+          "path": "explained/turned-part.md",
+          "name": "How it works"
+        },
+        {
+          "path": "explained/turned-flipper.png",
+          "name": "Flipper raised until it cuts in"
+        },
+        {
+          "path": "explained/turned-overlap-at-rest.png",
+          "name": "Overlap at rest vs a new cut"
+        },
+        {
+          "path": "explained/turned-bend.png",
+          "name": "Rough bend on one surface"
+        }
+      ]
+    },
+    {
       "id": "file-summary",
       "name": "File summary",
       "use": "Reads the model file to report dimensions, triangle count, parts, surface closure, crossing faces, shading normals and clay material, marking problem spots in red on a render. Use it before handoff to confirm closed surfaces, clean shading, plain clay and triangle count.",

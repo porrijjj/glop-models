@@ -25,6 +25,7 @@ A crease presses a sharp groove into the clay along a line, or pinches up a shar
 - **Soft shoulders and fading ends:** the clay beside a groove rises slightly on its own so the line looks sculpted, not scratched in. Both ends fade out gently unless you tell an end to stay full, such as where a fold runs off a hem or meets another seam.
 - **Uneven, natural lines:** you can vary how full the crease is along its path so a fold or wrinkle starts deep and grows lighter.
 - **Cloth folds together:** on thin cloth, both front and back fold as one, though a very deep fold still makes thin cloth thinner.
+- **All the way around:** one crease can close into a ring around a neck, wrist or post, with no ends to line up.
 - **Order matters:** shape the forms on both sides first (such as swelling a cheek before creasing beside it), and avoid smoothing over a crease afterward because smoothing wipes it out. Where the clay already has an open gap, like between two separate lips, no crease is needed.
 
 ![Creases give the smooth scarf soft folds and a sharp ridge. In the lower row, raising the clay on both sides first makes the same fold look fuller.](brush-crease.png)

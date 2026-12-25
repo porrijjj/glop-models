@@ -14,9 +14,9 @@ Spots appear in priority order (up to 8 per page; use --page for the rest, or --
   3. The contact closest to touching for each pair of parts.
   4. All remaining pairs, closest to touching first.
 
-No open ends on page 1 does not mean all contacts are right: rounded tips that stop short, cloth standing off all around,
-and clay poking through cloth do not appear first. Overlap depth is the farthest point of one part's surface inside the
-other. Compare every contact against the reference; the tool only measures.
+No open ends on page 1 does not mean all contacts are right: rounded tips that stop short, wide flat ends that leave only a
+thin slit, cloth standing off all around, and clay poking through cloth do not appear first. Overlap depth is the farthest
+point of one part's surface inside the other. Compare every contact against the reference; the tool only measures.
 """
 from collections import Counter
 from dataclasses import replace
@@ -32,7 +32,7 @@ from picture import TROUBLE, Camera, closeness, command, draw, in_rows, length, 
 from surface import EXACT, surface
 
 NEAR = 0.01      # of the model's longest side
-AT_ONCE = 1_000_000  # pairs of a point and a face worked on together, to limit memory
+AT_ONCE = 20_000  # pairs of a point and a face worked on together. More are split into points closer together first
 PAIRS = 8        # on one page
 SAME = 1000      # what two solids share is this much deeper than either goes under the other when they are the same
 SHARP = 40       # degrees a surface turns by at the rim of an end
@@ -42,22 +42,32 @@ VIEWS = [(yaw, elevation) for elevation in (15, -30, 50) for yaw in range(0, 360
 
 def nearest(points, corners):
     """The place on these faces that is nearest to each point."""
-    middle, found = corners.mean(1), np.empty_like(points)
-    reach = np.linalg.norm(corners - middle[:, None], axis=2).max(1)
-    low, size = points.min(0), max(np.ptp(points, 0).max(), 1e-300)
-    group = np.unique(np.floor((points - low) / size * 3.99), axis=0, return_inverse=True)[1].ravel()
-    for number in range(group.max() + 1):  # points close together, so most faces are too far for all of them
-        rows = np.flatnonzero(group == number)
-        center = points[rows].mean(0)
-        away = np.linalg.norm(middle - center, axis=1)
-        close = np.flatnonzero(away - reach <= away.min() + 2.001 * np.linalg.norm(points[rows] - center, axis=1).max() + 1e-9 * size)
-        for some in np.array_split(rows, len(rows) * len(close) // AT_ONCE + 1):
-            away = np.linalg.norm(points[some, None] - middle[close], axis=2)
+    return nearest_face(points, corners)[0]
+
+
+def nearest_face(points, corners):
+    """The same, and which face it is on."""
+    middle, found, faces = corners.mean(1), np.empty_like(points), np.empty(len(points), int)
+    reach, hair = np.linalg.norm(corners - middle[:, None], axis=2).max(1), 1e-9 * max(np.ptp(points, 0).max(), 1e-300)
+    waiting = [(np.arange(len(points)), np.arange(len(corners)))]
+    while waiting:  # points close together, so most faces are too far for all of them
+        rows, close = waiting.pop()
+        some = points[rows]
+        center = (some.min(0) + some.max(0)) / 2
+        away = np.linalg.norm(middle[close] - center, axis=1)
+        close = close[away - reach[close] <= away.min() + 2.001 * np.linalg.norm(some - center, axis=1).max() + hair]
+        if len(rows) > 8 and len(rows) * len(close) > AT_ONCE:
+            along = np.argsort(some[:, np.ptp(some, 0).argmax()])
+            waiting += [(half, close) for half in np.array_split(rows[along], 2)]
+            continue
+        for few in np.array_split(np.arange(len(rows)), len(rows) * len(close) // (100 * AT_ONCE) + 1):
+            away = np.linalg.norm(some[few, None] - middle[close], axis=2)
             row, face = np.nonzero(away - reach[close] <= away.min(1, keepdims=True) * (1 + 1e-9))
-            places = on_face(points[some[row]], *corners[close[face]].transpose(1, 0, 2))
-            order = np.lexsort((np.linalg.norm(places - points[some[row]], axis=1), row))
-            found[some] = places[order[np.unique(row[order], return_index=True)[1]]]
-    return found
+            places = on_face(some[few[row]], *corners[close[face]].transpose(1, 0, 2))
+            order = np.lexsort((np.linalg.norm(places - some[few[row]], axis=1), row))
+            best = order[np.unique(row[order], return_index=True)[1]]
+            found[rows[few]], faces[rows[few]] = places[best], close[face[best]]
+    return found, faces
 
 
 def on_face(points, a, b, c):
@@ -248,8 +258,9 @@ def fact(amount, places, inside):
     return f"overlap in {places} places, up to {size} deep" if places > 1 else f"overlap {size} deep"
 
 
-def close_ups(pair, found, whole):
-    """The two parts around their contact in clay, from the side that shows it best, and cut straight down through it."""
+def close_ups(pair, found, whole, paint=COLORS, size=SIZE):
+    """The two parts around their contact in clay, from the side that shows it best, and cut straight down through it. Also the camera,
+    and what to say below the cut."""
     amount, here, there, _, rim = found
     middle, way = (here + there) / 2, unit(there - here)
     tall = np.clip(10 * abs(amount), whole / 40, max(whole / 8, 3 * abs(amount)))
@@ -278,14 +289,30 @@ def close_ups(pair, found, whole):
         wide = min(1.5 * wide, large)
     best = max(range(len(VIEWS)), key=lambda n: spot_shown(VIEWS[n]) + 0.3 * both[n])
     camera = Camera(*VIEWS[best], tuple(middle), wide)
-    tile = on_paper(draw(pair, camera, (SIZE, SIZE), paint=COLORS))
-    mark(tile, camera.project(np.stack([here, there]), tile.size))
     across = np.cross(way, (0, 1, 0)) if np.hypot(way[0], way[2]) > 0.1 else np.array([0, 0, 1])
     across = across * (1 if across @ camera.axes()[:, 2] >= 0 else -1)  # from the same side as the clay
-    camera = Camera(np.degrees(np.arctan2(across[0], across[2])), 0, tuple(middle), tall)
-    cut, *_ = cut_picture(pair, camera, middle @ camera.axes()[:, 2], COLORS)
-    mark(cut, camera.project(np.stack([here, there]), cut.size))
-    return tile, cut, step(tall)
+    side = Camera(np.degrees(np.arctan2(across[0], across[2])), 0, tuple(middle), tall)
+    ends = np.stack([here, there])
+    tile = on_paper(draw(pair, camera, (size, size), paint=paint))
+    mark(tile, camera.project(ends, tile.size))
+
+    near, cuts = size // 20, []
+
+    def shown(insides):
+        """How much of the picture beside the spot both parts are in, or for a gap, how much of one is at each end of it."""
+        spots = side.project(ends, (2 * size, 2 * size))[:, :2].astype(int)
+        one, two = ([inside[max(y - near, 0):y + near, max(x - near, 0):x + near] for x, y in spots] for inside in insides)
+        return (one[0] & two[0]).sum() if amount < 0 else max(min(one[0].sum(), two[1].sum()), min(two[0].sum(), one[1].sum()))
+    # A spot at the very edge of a part has no clay on one side, so the cut moves over by up to as much as it is deep until it shows both parts.
+    alone = [replace(p, group=(n,)) for n, p in enumerate(pair)]  # two parts of one group would share a color
+    for over in (0, *(way / 2 ** n for n in range(5, -1, -1) for way in (1, -1))):
+        cut, _, insides = cut_picture(alone, side, middle @ side.axes()[:, 2] + over * abs(amount), paint, size=size)
+        cuts.append((shown(insides), cut))
+        if cuts[-1][0] > near ** 2 / 2:
+            break
+    clay, cut = max(cuts, key=lambda c: c[0])
+    mark(cut, side.project(ends, cut.size))
+    return tile, cut, camera, f"Squares are {length(step(tall))}" + ". Too thin to show here" * bool(clay < near ** 2 / 10)
 
 
 def part_contacts(args, parts):
@@ -345,7 +372,7 @@ def part_contacts(args, parts):
         return " with ".join(found[:3]) + " and more" * (len(found) > 3)
     facts, size = [], Counter(p.group for p in parts)
     if short:
-        facts.append((f"{len(short)} open {'end stops' if len(short) == 1 else 'ends stop'} just short of another part with a visible gap (shown first).", TROUBLE))
+        facts.append((f"{len(short)} open {'end stops' if len(short) == 1 else 'ends stop'} just short of another part with a visible gap (shown first, even if left on purpose for moving parts).", TROUBLE))
     if loose:
         facts.append(f"Not touching any other part: {listed([called(some) for some in loose])}.")
     count = f"{len(pairs)} {'pair' if len(pairs) == 1 else 'pairs'}" if pairs else "No pairs"
@@ -366,8 +393,8 @@ def part_contacts(args, parts):
         within = [which for which, m, n in (("first", i, j), ("second", j, i)) if found[3] and (solids[m] - solids[n]).is_empty()]
         seen = f"open end stops about {length(found[0], 2)} short" if end else fact(found[0], found[3], within and within[0])
         words.append(f"{number}. {names[i]} + {names[j]}: {seen}, near {' '.join(f'{x:.{digits}f}' for x in (found[1] + found[2]) / 2)}")
-        tile, cut, squares = close_ups([parts[i], parts[j]], found, whole)
-        tiles += [(tile, f"{number}. {names[i]} + {names[j]}"), (cut, f"{seen[0].upper()}{seen[1:]}. Squares are {length(squares)}")]
+        tile, cut, _, squares = close_ups([parts[i], parts[j]], found, whole)
+        tiles += [(tile, f"{number}. {names[i]} + {names[j]}"), (cut, f"{seen[0].upper()}{seen[1:]}. {squares}")]
     if tiles:
         facts.append("Each pair is shown alone, then sliced straight down. The first part named is blue, the second is orange, and dark shading marks overlap. "
                      "Red rings circle the narrowest gap, deepest overlap or open end.")

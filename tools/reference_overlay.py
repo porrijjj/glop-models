@@ -95,7 +95,9 @@ def load(path):
             gray = np.asarray(picture, float)
             full = 65535 if picture.mode[0] == "I" else max(gray.max(), 1)
             picture = Image.fromarray((gray / full * 255).clip(0, 255).round().astype("u1"))
-        return picture.convert("RGBA")
+        picture = picture.convert("RGBA")
+        picture.info = {}  # only its pixels: a sheet of ours also carries its cameras, which would pass for those of the new sheet
+        return picture
 
 
 def load_reference(args):
