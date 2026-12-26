@@ -242,8 +242,8 @@ def onto(corners, points):
     return spots[best], far[best]
 
 
-def cast(seen, place):
-    """How high each surface is above a place in a view, highest first, and its triangle."""
+def cast(seen, place, deep=None):
+    """How high each surface is above a place in a view, highest first, and its triangle. `deep` is the depth of all the clay, if this is only some of it."""
     q = seen - [*place, 0]
     rows = np.flatnonzero((q[..., :2].min(1) <= 0).all(1) & (q[..., :2].max(1) >= 0).all(1))
     x, y, z = q[rows].transpose(2, 0, 1)
@@ -253,7 +253,7 @@ def cast(seen, place):
     rows, high = rows[hit], (weight * z).sum(1)[hit] / area[hit]
     order = np.argsort(-high, kind="stable")
     # A place on the edge between two faces hits both, and rounding can set those a hair apart. Even the thinnest sheet is thicker.
-    order = order[np.append(True, -np.diff(high[order]) > 1e-6 * np.ptp(seen[..., 2]))[:len(order)]]
+    order = order[np.append(True, -np.diff(high[order]) > 1e-6 * (np.ptp(seen[..., 2]) if deep is None else deep))[:len(order)]]
     return high[order], rows[order]
 
 

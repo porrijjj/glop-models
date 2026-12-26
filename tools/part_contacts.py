@@ -22,6 +22,11 @@ Spots appear in priority order (up to 8 per page; use --page for more, or --only
      start and what they do. Skim them too, all in one run with --page 6-12: a rivet in the wrong place looks like all
      others here. Many are drawn small on a page, beside those that do the same. Name two parts with --only to see them large.
 
+A line "Not near ..." names the few shapes of a part that stay away from what the rest of it meets, as one lifted scale of
+many. That is right for what sits on its own part, as the sole of a boot. To see one, name both with --only and a larger
+--near. It names none when more than a quarter of the part's shapes or more than eight are that far away, or when a part's
+shapes are spread over several others.
+
 No open ends on page 1 does not mean all contacts are right: rounded tips that stop short, wide flat ends that leave only a
 thin slit, cloth standing off all around, and clay that bulges through cloth without a separate patch showing do not
 appear first. Overlap depth is the farthest point of one part's surface inside the other. Compare every contact against the
@@ -523,7 +528,8 @@ def part_contacts(args, parts):
     facts.append(f"{count} overlapping, touching or less than {length(near, 2)} apart.")
     if len(pairs) > len(between) > 1:
         facts[-1] += f" By part: {listed([f'{name} ({count})' for name, count in Counter(map(both, pairs)).most_common()], 4)}."
-    facts += alone
+    if alone:
+        facts.append(" ".join(alone) + " That is right for what sits on its own part. To see one, name both with --only and a larger --near.")
     if same:
         rest, at = Counter(states[pair] for pair in same), next(n for n, page in enumerate(pages, 1) if page[-1][0] > len(shown) - len(same))
         facts.append(f"The first {len(shown) - len(same)} show what is unlike the rest between every two parts: what only a few of them do, the narrowest and widest gap, the shallowest and "
