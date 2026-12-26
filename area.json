@@ -685,7 +685,7 @@
     {
       "id": "part-contacts",
       "name": "Part contacts",
-      "use": "Finds pairs of parts that overlap, touch or almost touch, and shows the spots most worth a look first, up close and sliced open: flat open ends stopping just short of another part, then parts touching nothing, then the closest contact for each pair of parts. Use it to compare contacts and gaps against the reference (or pass one part alone to inspect separate shapes inside it); it only measures, leaving the verdict to the reviewer. For clay poking through cloth or cloth standing off all around, inspect Turnaround sheet with per-part colors and Cross sections.",
+      "use": "Finds pairs of parts that overlap, touch or almost touch, and shows the spots most worth a look first, up close and sliced open: flat open ends stopping just short of another part, then parts touching nothing, then what is unlike the rest between every two parts. Use it to compare contacts and gaps against the reference (or pass one part alone to inspect separate shapes inside it); it only measures, leaving the verdict to the reviewer. For clay poking through cloth or cloth standing off all around, inspect Turnaround sheet with per-part colors and Cross sections.",
       "types": [
         "static-mesh",
         "skeletal-mesh"

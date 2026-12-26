@@ -7,9 +7,10 @@ With several files, each file counts as one part; with one file, each named part
 are compared. Pass one part alone, or name it with --only, to compare the separate shapes inside it, even if they have no
 names of their own.
 
-A model with hundreds of shapes, such as hair, takes a few minutes. Name the parts you need with --only to make it quick.
+A model with hundreds of shapes, such as hair, takes a few minutes, and all its pages in one run up to a quarter of an hour.
+Name the parts you need with --only to make it quick.
 
-Spots appear in priority order (up to 8 per page; use --page for the rest, or --only to focus on specific parts):
+Spots appear in priority order (up to 8 per page; use --page for more, or --only to focus on specific parts):
   1. Open ends that stop short: flat cut ends (such as a hair lock root or strap end) stopping just short of another part
      with a visible gap.
   2. Parts touching nothing, shown beside their nearest neighbor. That is right for what is meant to hang or turn free.
@@ -18,30 +19,35 @@ Spots appear in priority order (up to 8 per page; use --page for the rest, or --
      narrowest and widest gap and the shallowest and deepest overlap come here, with any few that stand apart from the
      rest. So does everything that comes out on the other side, as a knee through cloth or a pin through a plate.
   4. All other pairs between the same parts, such as the rest of forty locks of hair on one head. The page says where they
-     start and what they do. Skim them too: a rivet in the wrong place looks like all others here.
+     start and what they do. Skim them too, all in one run with --page 6-12: a rivet in the wrong place looks like all
+     others here. Many are drawn small on a page, beside those that do the same. Name two parts with --only to see them large.
 
 No open ends on page 1 does not mean all contacts are right: rounded tips that stop short, wide flat ends that leave only a
 thin slit, cloth standing off all around, and clay that bulges through cloth without a separate patch showing do not
-appear first. Overlap depth is the farthest
-point of one part's surface inside the other. Compare every contact against the reference; the tool only measures.
+appear first. Overlap depth is the farthest point of one part's surface inside the other. Compare every contact against the
+reference; the tool only measures.
 """
+import re
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from itertools import combinations, pairwise
 
 import numpy as np
 from manifold3d import Error, Manifold, Mesh64
+from PIL import Image
 
 from cross_sections import COLORS, SIZE, cut_picture
 from file_summary import CROSSING
 from model import Unreadable, bounds, facing, joined, listed, unit
-from picture import TROUBLE, Camera, closeness, command, draw, in_rows, length, mark, on_paper, page, run, step
+from picture import PAPER, TROUBLE, Camera, closeness, command, draw, in_rows, length, mark, on_paper, page, run, step
 from surface import EXACT, surface
 
 NEAR = 0.01      # of the model's longest side
 AT_ONCE = 20_000  # pairs of a point and a face worked on together. More are split into points closer together first
 PAIRS = 8        # on one page
+SMALL = 24       # on one page of the rest
 STATES = ["only near", "touching", "overlapping", "wholly inside"]
 JUMP = 2         # times as deep or as far off as the next: the few beyond it stand apart from the rest
 SLIVER = 64      # of the distance looked at: what is thinner does not come out on the other side
@@ -270,11 +276,14 @@ def reachable(low, high, corners):
     return corners[away - np.linalg.norm(corners - middle[:, None], axis=2).max(1) <= away.min() + 1.001 * np.linalg.norm(high - low)]
 
 
+def few(things):
+    """How many of these are few enough to be odd."""
+    return min(len(things) // 4, PAIRS)
+
+
 def unlike(some, states, sizes):
     """Which of the pairs between two parts are unlike the rest. `some` is sorted by size. What at most a quarter of them do comes whole. Of what more
     do, both ends come, with the few beyond a clear jump."""
-    def few(pairs):
-        return min(len(pairs) // 4, PAIRS)
     found = []
     for state, name in enumerate(STATES):
         alike = [pair for pair in some if states[pair] == state]
@@ -285,7 +294,7 @@ def unlike(some, states, sizes):
         else:
             for line in (alike, alike[::-1]):
                 jumps = [max(a, b) / min(a, b) for a, b in pairwise(sizes[pair] for pair in line[:few(alike) + 1])]
-                found += line[:np.argmax(jumps) + 1 if max(jumps, default=0) > JUMP else 1]
+                found += line[:max((n for n, jump in enumerate(jumps, 1) if jump > JUMP), default=1)]
     return found
 
 
@@ -330,6 +339,7 @@ def contact(one, two, near):
     low, high = np.reshape(two.bounding_box(), (2, 3))
     close = one ^ Manifold.cube(high - low + 2 * near).translate(low - near)
     here, *_ = search(close, lambda points: -np.linalg.norm(nearest(points, b) - points, axis=1))
+    a, b = (reachable(here - near, here + near, c) for c in (a, b))
     for _ in range(20):  # back and forth to the narrowest spot
         there = nearest(here[None], b)[0]
         here = nearest(there[None], a)[0]
@@ -470,16 +480,29 @@ def part_contacts(args, parts):
     between, sizes, differ = {}, {pair: size for size, pair, _ in close}, set(through)
     for pair in pairs:
         between.setdefault(frozenset(parts[n].group for n in pair), []).append(pair)
+    alone = []  # the few shapes that do not meet what the rest of their part meets
     for some in between.values():
         differ |= set(unlike(some, states, sizes))
+        groups = dict.fromkeys(parts[n].group for n in some[0])
+        for group in groups:
+            mine = {n for n in solids if parts[n].group == group}
+            missing = mine - {*sum(some, ())}
+            if len(missing) <= few(mine) and (missing := sorted(missing - single)):
+                alone.append(f"Not near {' + '.join(g[1] for g in groups if g != group)}, unlike the rest of {group[1]}: {listed([names[n] for n in missing], 4)}.")
     short = [((n, other), found) for n in solids for other, found in open_ends(n, solids, parts, near)]
     first = dict.fromkeys(filter(None, [*beside, *(pair for pair in pairs if pair in differ)]))
-    same = [pair for pair in pairs if pair not in first]
+    same = [pair for some in between.values() for pair in sorted(some, key=states.get) if pair not in first]  # each beside its own kind, doing the same
     shown = sorted(short, key=lambda p: -p[1][0]) + [(pair, None) for pair in [*first, *same]]
 
-    pages = max(1, int(np.ceil(len(shown) / PAIRS)))
-    if not 1 <= args.page <= pages:
-        raise Unreadable(f"There is no page {args.page}. The last one is {pages}.")
+    large = len(shown) - len(same) if len(same) > PAIRS else len(shown)
+    numbered = list(enumerate(shown, 1))
+    pages = [*in_rows(numbered[:large], PAIRS), *in_rows(numbered[large:], SMALL)] or [[]]
+    asked = re.fullmatch(r"(\d+)(?:-(\d+))?", str(args.page))
+    start, stop = (int(asked[1]), int(asked[2] or asked[1])) if asked else (0, 0)
+    if not asked or stop < start:
+        raise Unreadable("Write one page after --page, such as 6, or several, such as 6-12.")
+    if not (start and stop <= len(pages)):
+        raise Unreadable(f"There is no page {stop if start else start}. The last one is {len(pages)}.")
 
     def called(some):
         """The names of a piece: a part whose shapes are all in it once, and otherwise each shape."""
@@ -500,39 +523,56 @@ def part_contacts(args, parts):
     facts.append(f"{count} overlapping, touching or less than {length(near, 2)} apart.")
     if len(pairs) > len(between) > 1:
         facts[-1] += f" By part: {listed([f'{name} ({count})' for name, count in Counter(map(both, pairs)).most_common()], 4)}."
+    facts += alone
     if same:
-        start = len(shown) - len(same)
-        rest = Counter(states[pair] for pair in same)
-        facts.append(f"The first {start} show what is unlike the rest between every two parts: what only a few of them do, the narrowest and widest gap, the shallowest and deepest "
-                     f"overlap, and all that comes out on the other side. The other {len(same)} start with number {start + 1} on page {start // PAIRS + 1}: "
-                     f"{', '.join(f'{rest[n] or 'none'} {state}' for n, state in enumerate(STATES))}.")
+        rest, at = Counter(states[pair] for pair in same), next(n for n, page in enumerate(pages, 1) if page[-1][0] > len(shown) - len(same))
+        facts.append(f"The first {len(shown) - len(same)} show what is unlike the rest between every two parts: what only a few of them do, the narrowest and widest gap, the shallowest and "
+                     f"deepest overlap, and all that comes out on the other side. The other {len(same)} start with number {len(shown) - len(same) + 1} on page {at}: "
+                     f"{', '.join(f'{rest[n] or 'none'} {state}' for n, state in enumerate(STATES))}."
+                     + f" Add --page {at}-{len(pages)} to see them all in one run, which measures only once." * (at < len(pages)))
     if held := [f"{name} ({count})" for (_, name), count in inside.most_common() if count > 1]:
         facts.append(f"Shapes inside the same part are not compared: {listed(held, 4)}. Add --only PART to compare the shapes inside one part.")
     if len(solids) < len(parts):
         facts.append(not_measured([name for number, name in enumerate(names) if number not in solids]))
-    if pages > 1:
-        facts.append(f"Page {args.page} of {pages}." + (f" Add --page {args.page + 1} for the next pairs." if args.page < pages else ""))
-    words, tiles = [f if isinstance(f, str) else f[0] for f in facts], []
-    for number, ((i, j), end) in list(enumerate(shown, 1))[(args.page - 1) * PAIRS:args.page * PAIRS]:
+    words, spots = [f if isinstance(f, str) else f[0] for f in facts], {}
+    if len(pages) > 1:
+        words.append(f"Page {start} of {len(pages)}." + (f" Add --page {start + 1} for the next pairs." if start < len(pages) else "") if start == stop else
+                     f"Pages {start} to {stop} of {len(pages)} are in {args.out.stem}-{start}.png to {args.out.stem}-{stop}.png.")
+    for number, ((i, j), end) in sum(pages[start - 1:stop], []):
         key = min((i, j), (j, i))
         found = end or met.get(key) or contact(solids[i], solids[j], near)
-        within = [which for which, m, n in (("first", i, j), ("second", j, i)) if found[3] and (solids[m] - solids[n]).is_empty()]
+        within = [which for which, m, n in (("first", i, j), ("second", j, i)) if found[3] and states[key] == 3 and (solids[m] - solids[n]).is_empty()]
         seen = f"open end stops about {length(found[0], 2)} short" if end else fact(found[0], found[3], within and within[0])
         out, some = through.get(key, {}), between.get(frozenset(parts[n].group for n in (i, j)), ())
         words.append(f"{number}. {names[i]} + {names[j]}: {seen}, near {place((found[1] + found[2]) / 2)}"
                      + "".join(f"; {names[n]} comes out on the other side near {listed([place(spot) for spot in spots], 4)}" for n, spots in out.items())
                      + f" (one of {len(some)} between {both((i, j))}, {sum(states[pair] == states[key] for pair in some)} of them {STATES[states[key]]})" * (len(some) > 3))
-        seen += "".join(f", {names[n]} comes out on the other side" for n in out)
-        tile, cut, _, squares = close_ups([parts[i], parts[j]], found, whole)
-        tiles += [(tile, f"{number}. {names[i]} + {names[j]}"), (cut, f"{seen[0].upper()}{seen[1:]}. {squares}")]
-    if tiles:
-        facts.append("Each pair is shown alone, then sliced straight down. The first part named is blue, the second is orange, and dark shading marks overlap. "
-                     "Red rings circle the narrowest gap, deepest overlap or open end.")
-    return page("Part contacts", facts, in_rows(tiles, 4)), "\n".join(words), True
+        spots[number] = [parts[i], parts[j]], found, f"{number}. {names[i]} + {names[j]}", seen + "".join(f", {names[n]} comes out on the other side" for n in out)
+
+    def drawn(number):
+        """One page. The rest is smaller, so that many of a kind are side by side."""
+        small, some = number > len(in_rows(numbered[:large], PAIRS)), [spots[n] for n, _ in pages[number - 1]]
+        with ThreadPoolExecutor(4) as pool:
+            pictures = list(pool.map(lambda spot: close_ups(*spot[:2], whole, size=SIZE * 3 // 5 if small else SIZE), some))
+        tiles = []
+        for (tile, cut, _, squares), (*_, name, seen) in zip(pictures, some):
+            if small:
+                two = Image.new("RGB", (2 * tile.width + 4, tile.height), PAPER)
+                two.paste(tile, (0, 0))
+                two.paste(cut, (tile.width + 4, 0))
+                tiles.append((two, f"{name}: {seen}"))
+            else:
+                tiles += [(tile, name), (cut, f"{seen[0].upper()}{seen[1:]}. {squares}")]
+        notes = [*facts, f"Page {number} of {len(pages)}."] if len(pages) > 1 else [*facts]
+        if tiles:
+            notes.append("Each pair is shown alone, then sliced straight down. The first part named is blue, the second is orange, and dark shading marks overlap. "
+                         "Red rings circle the narrowest gap, deepest overlap or open end.")
+        return page("Part contacts", notes, in_rows(tiles, 4))
+    return drawn(start) if start == stop else ((f"-{n}", drawn(n)) for n in range(start, stop + 1)), "\n".join(words), True
 
 
 if __name__ == "__main__":
     ap = command(__doc__)
     ap.add_argument("--near", type=float, metavar="METERS", help="skip pairs farther apart than this (default: one hundredth of the model's longest side)")
-    ap.add_argument("--page", type=int, default=1, help=f"which page of contacts to list and draw (up to {PAIRS} spots per page)")
+    ap.add_argument("--page", default="1", metavar="PAGE", help="which page of contacts to list and draw, or several at once, such as 6-12. Several are saved as contacts-6.png, contacts-7.png and so on")
     run(part_contacts, ap)

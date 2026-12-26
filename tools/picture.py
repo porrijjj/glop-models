@@ -564,20 +564,21 @@ def spare(out, *paths):
 
 
 def run(tool, ap):
-    """Run a tool that draws a picture."""
+    """Run a tool that draws a picture, or several, each with what to add to the name of its file."""
     def drawn(args):
         if args.out.suffix.lower() != ".png":
             raise Unreadable("Name the picture something.png.")
         spare(args.out, *args.models, *filter(None, [getattr(args, "reference", None)]))
         parts = read(args.models, args.only)
-        sheet, words, fine = tool(args, parts)
-        note = PngInfo()
-        note.add_text("views", json.dumps(sheet.info.get("views", ()), default=float))
-        try:
-            args.out.parent.mkdir(parents=True, exist_ok=True)
-            sheet.save(args.out, pnginfo=note)
-        except OSError as e:
-            raise Unreadable(f"Could not save {args.out.name}: {e.strerror or e}.") from None
+        sheets, words, fine = tool(args, parts)
+        for page, sheet in [("", sheets)] if isinstance(sheets, Image.Image) else sheets:
+            file, note = args.out.with_stem(args.out.stem + page), PngInfo()
+            note.add_text("views", json.dumps(sheet.info.get("views", ()), default=float))
+            try:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                sheet.save(file, pnginfo=note)
+            except OSError as e:
+                raise Unreadable(f"Could not save {file.name}: {e.strerror or e}.") from None
         print(words)
         raise SystemExit(0 if fine else 1)
     start(drawn, ap)
