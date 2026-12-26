@@ -171,8 +171,9 @@ def land(clay, s, flip, say):
     axes = view.axes() * over[:, None]
     seen, found = clay.points[clay.faces] @ axes, []
     path = curve(s["at"] @ [way * over for _, way in view.ruler()], s["wide"] / FINE) @ axes
+    near = seen[((seen[..., :2].min(1) <= path[:, :2].max(0)) & (seen[..., :2].max(1) >= path[:, :2].min(0))).all(1)]
     for place in path[len(path) // 2:][:1] if s["around"] else path:
-        high = cast(seen, place[:2])[0]
+        high = cast(near, place[:2], np.ptp(seen[..., 2]))[0]
         if len(high) < 2 and flip:
             raise Unreadable(f'{s["where"]} lands, but its mirrored copy misses. Move it, or remove "mirror" and add a stroke for the other side.')
         if len(high) < 2:
