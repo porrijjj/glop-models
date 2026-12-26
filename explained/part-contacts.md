@@ -7,14 +7,14 @@ Think of holding a magnifying glass up to the tightest spot where two parts meet
 - **Two views per pair:** every contact shows the two parts isolated up close, then sliced straight down on a uniform square grid.
 - **Colors and overlap:** the first named part is blue, the second is orange, and dark shading marks where clay overlaps.
 - **Red rings:** circle the narrowest gap, deepest overlap or open end so your eye lands right on the tightest spot.
-- **Up to eight spots per page:** a short summary at the top replaces a long list, showing how many pairs are close and which parts meet most. You can view later pages for the rest, or focus on specific parts to see only their pairs. A model with hundreds of shapes (such as hair) takes a few minutes; naming only the parts you need with `--only` makes it quick.
+- **Up to eight spots per page:** a short summary at the top replaces a long list, showing how many pairs are close and which parts meet most. You can view later pages for the rest, or focus on specific parts to see only their pairs. A model with hundreds of shapes (such as hair) takes a few minutes; naming only the parts you need makes it quick.
 
 ![The turnaround sheet's per-part color view makes spots where the body pokes through the scarf stand out at a glance.](contacts-colors.png)
 
 ## What comes first
 
 1. **Open ends that stop short:** a flat cut end (such as the root of a hair lock, the end of a strap, or the cut end of a scarf's tail) is usually buried inside another part, pressed flat against it, or hanging free. When one stops just short of another part with a gap you can see into, it appears first, and a red line at the top says how many were found.
-2. **Parts touching nothing:** a floating part, like a short scarf tail sitting off the back, is named at the top and shown beside its nearest neighbor. "Not touching any other part" is right for what is meant to hang or turn free, and a fault only where the reference shows contact.
+2. **Parts touching nothing:** a floating part, like a short scarf tail sitting off the back, is named at the top and shown beside its nearest neighbor. "Not touching any other part" is right for what is meant to hang or turn free, and a fault where the reference or notes show contact, or where the part should rest on something.
 3. **The closest contact for every two parts:** each pair of parts appears once where they are closest to just touching, because a tiny gap or shallow overlap is where mistakes hide.
 4. **All remaining pairs:** shown after that, closest to touching first.
 

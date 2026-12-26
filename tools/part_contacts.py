@@ -168,7 +168,7 @@ def separate(part):
             del volume[hollow]
     rows = [shape == n for n in sorted(volume, key=lambda n: -volume[n])]
     names = [f"{part.title} {n}" for n in range(1, len(rows) + 1)]
-    return [replace(part, name=name, title=name, path=(), faces=part.faces[some], normals=None if part.normals is None else part.normals[some], group=(name, name)) for name, some in zip(names, rows)]
+    return [replace(part, name=name, title=name, faces=part.faces[some], normals=None if part.normals is None else part.normals[some], group=(name, name)) for name, some in zip(names, rows)]
 
 
 def ends(solid, least=None, spots=SPOTS):
@@ -437,7 +437,7 @@ def part_contacts(args, parts):
         facts.append((f"{len(short)} open {'end stops' if len(short) == 1 else 'ends stop'} just short of another part with a visible gap (shown first, even if left on purpose for moving parts).", TROUBLE))
     if loose:
         facts.append(f"Not touching any other part: {listed([called(some) for some in loose], 4)}. "
-                     "That is right for what is meant to hang or turn free, and a fault only where the reference shows contact.")
+                     "That is right for what is meant to hang or turn free, and a fault where the reference or notes show contact, or where the part should rest on something.")
     count = f"{len(pairs)} {'pair' if len(pairs) == 1 else 'pairs'}" if pairs else "No pairs"
     facts.append(f"{count} overlapping, touching or less than {length(near, 2)} apart.")
     if len(pairs) > len(first) > 1:

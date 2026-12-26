@@ -4,7 +4,6 @@ Everything here follows glTF: meters, Y up, and the front of the model facing +Z
 """
 import json
 import struct
-from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import cached_property
@@ -35,14 +34,14 @@ class Part:
     node: int = None                               # where the file keeps it
     matrix: np.ndarray = None                      # (4, 4), from the file's own numbers to these points
     normals: np.ndarray = None                     # (m, 3, 3), how the file shades every corner of every face. NaN where it does not say, 0 where that is no direction
-    above: list = ()                               # (number, name) of every node it hangs under, from the top down to itself
+    above: list = ()                               # (number, name) of its file and every node it hangs under, down to itself. The name is what tools print, see `titled`
     group: tuple = None                            # which of those is the part of the asset it belongs to, see `grouped`
-    path: tuple = ()                               # the names that lead to it: its file, its group and its own
-    title: str = ""                                # what every tool calls it, which names it again, see `titled`
+    path: tuple = ()                               # their names in the file
+    title: str = ""                                # what every tool calls it, which names it again
+    among: int = 0                                 # how many parts the model has
 
     def __post_init__(self):
-        self.path = self.path or ("", self.name, self.name)
-        self.title = self.title or "/".join(filter(None, dict.fromkeys(self.path)))
+        self.path, self.title = self.path or ("", self.name), self.title or self.name
 
     @cached_property
     def places(self):
@@ -104,8 +103,13 @@ class File:
             raise e if isinstance(e, Unreadable) else Unreadable(f"{self.path.name} is damaged: {e!r}.") from None
         if not self.parts:
             raise Unreadable(f"{self.path.name} has no surface in it.")
-        for p in grouped(self.parts):
-            p.path = self.path.stem, p.group[1], p.name
+        for p in self.parts:
+            p.above = [(0, self.path.stem), *p.above]
+            p.path = tuple(name for _, name in p.above)
+        holds = {p.path[:last] for p in self.parts for last in range(1, len(p.path))}
+        for p in self.parts:
+            if p.path in holds:  # other parts hang under it, so it is one of those in there
+                p.above, p.path = [*p.above, p.above[-1]], (*p.path, p.name)
         titled(self.parts)
 
     def _values(self, number):
@@ -215,9 +219,9 @@ def read(paths, only=()):
     if len(files) > 1:
         for number, (file, name) in enumerate(zip(files, file_names([file.path for file in files]))):
             for p in file.parts:
-                p.above, p.path = [(number, name), *p.above], (name, *p.path[1:])
+                p.above[0], p.path = (number, name), (name, *p.path[1:])
         titled(parts)
-    return grouped([parts[n] for n in named(only, parts)] if only else parts)
+    return grouped([parts[n] for n in named(only, parts)]) if only else parts
 
 
 def file_names(paths):
@@ -249,22 +253,19 @@ def grouped(parts):
     shared = len(commonprefix([p.above for p in parts]))
     for p in parts:
         p.group = p.above[min(shared, len(p.above) - 1)]
-    size = Counter(p.group for p in parts)
-    for p in parts:
-        if p.group == p.above[-1] and size[p.group] == 1:  # only this part, so it is called the same
-            p.group = p.group[0], p.title
     return parts
 
 
 def meanings(parts):
     """Every word that can be said, with each place it can mean and the numbers of the parts there. A place is the start of a path, and a word is the
-    last name in it, or that with those right above it. Also whether there are several files. The name of a single file alone says nothing."""
+    last name in it, or that with those right above it. A whole path from the file on means just its place. Also whether there are several files. The name
+    of a single file alone says nothing."""
     ways, several = {}, len({p.path[0] for p in parts}) > 1
     for n, p in enumerate(parts):
         for last in range(not several, len(p.path)):
             for first in range(last + 1):
                 ways.setdefault("/".join(p.path[first:last + 1]), {}).setdefault(p.path[:last + 1], []).append(n)
-    return ways, several
+    return {word: {place: there for place, there in places.items() if "/".join(place) == word} or places for word, places in ways.items()}, several
 
 
 def meant(places):
@@ -273,45 +274,43 @@ def meant(places):
     return most if set(most) == set().union(*places.values()) else None
 
 
-def shortest(place, ways, several):
-    """The shortest path that means everything in this place and nothing else, or None. The file is only in it if there are several, or if it takes
-    that to tell the place from another."""
-    ends = [place] if several else [place[1:], place]
-    words = ["/".join(names) for end in ends for names in (dict.fromkeys(end), end)]
-    return next((word for word in words if word in ways and meant(ways[word]) == ways["/".join(place)][place]), None)
-
-
 def titled(parts):
-    """Give every part the name that all tools print, and that names it again when it is pasted back."""
-    ways, several = meanings(parts)
-    titles = {path: shortest(path, ways, several) for path in {p.path for p in parts}}
+    """Give every part, and everything that holds parts, the name that all tools print: the shortest one that means all of it and nothing else when it is
+    pasted back. The file is only in it where it takes that to tell two places apart."""
+    (ways, _), names = meanings(parts), {}
     for p in parts:
-        p.title = titles[p.path] or "/".join(p.path)
+        for last in range(1, len(p.path) + 1):
+            place = p.path[:last]
+            if place not in names:
+                words = ["/".join(place[first:]) for first in reversed(range(last))]
+                names[place] = next((word for word in words if word in ways and meant(ways[word]) == ways[words[-1]].get(place)), words[-1])
+        p.above = [(number, names[p.path[:last]]) for last, (number, _) in enumerate(p.above, 1)]
+        p.title, p.among = p.above[-1][1], len(parts)
+    grouped(parts)
 
 
 def named(words, parts):
     """The numbers of the parts that these words name. A name means everything in it: a file, a group or a part. A name that is in several places is
-    refused, and the names above it say which one is meant: GROUP/PART, FILE/GROUP or FILE/GROUP/PART."""
+    refused, and the names above it say which one is meant, as in GROUP/PART or FILE/GROUP/PART."""
     (ways, several), found = meanings(parts), set()
-    larger = [[shortest(place, ways, several) or "/".join(place) for place in dict.fromkeys(p.path[:n] for p in parts)] for n in ((1, 2) if several else (2,))]
-    known_parts(words, ways, dict.fromkeys(p.title for p in parts), larger)
+    names = {p.path[:last]: name for p in parts for last, (_, name) in enumerate(p.above, 1)}
+    known_parts(words, ways, dict.fromkeys(p.title for p in parts), dict.fromkeys(p.group[1] for p in parts), [name for place, name in names.items() if several or place[1:]])
     for word in words:
         some = meant(ways[word])
         if some is None:
-            places = {tuple(there): shortest(place, ways, several) for place, there in ways[word].items()}
-            some = dict.fromkeys(way or parts[n].title for there, way in places.items() for n in there)
-            raise Unreadable(f"{word} is in several places. Say which one: {listed(some)}.")
+            some = {tuple(there): names[place] for place, there in ways[word].items()}
+            raise Unreadable(f"{word} is in several places. Say which one: {listed(dict.fromkeys(some.values()))}.")
         found.update(some)
     return sorted(found)
 
 
-def known_parts(only, names, parts=None, larger=()):
+def known_parts(only, names, parts=None, larger=None, every=None):
     """Refuse a name that is not there, and say all parts if they are few, or else the nearest names. If none is near, say the largest things that hold
-    the parts: `larger` has the names of the files, if there are several, and of the groups."""
+    the parts, `larger`. `every` has the names of all that parts can be in, and their own."""
     if missing := sorted(set(only).difference(names)):
         parts = list(parts or names)
-        near = nearest(missing, dict.fromkeys([*sum(larger, []), *parts])) if len(parts) > FEW else []
-        some = near or (larger[0] if larger and len(parts) > FEW else parts)
+        near = nearest(missing, every or parts) if len(parts) > FEW else []
+        some = near or (larger if larger and len(parts) > FEW else parts)
         raise Unreadable(f"No part named {listed(missing)}. {'Nearest names' if near else 'Parts'}: {listed(some)}.")
 
 

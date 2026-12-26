@@ -47,6 +47,7 @@ Limits (what it misses):
   - more than one joint at once, and sliding parts
 """
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from itertools import product
 
 import numpy as np
@@ -357,8 +358,9 @@ class Place:
     start: np.ndarray = None  # at `first`
 
 
-def comes_out(move, solids, n, end, cell):
-    """Every flat end of part `n` that is buried at rest in the parts that turn differently, all together, and comes into the open on the way."""
+def comes_out(move, solids, beyond, n, end, cell):
+    """Every flat end of part `n` that is buried at rest in the parts that turn differently, all together, and comes into the open on the way. `beyond`
+    gives the solid of each still part out of reach, which can cover some of a still part's end all the way."""
     along, others = ([k for k in solids if k != n and (move.way[k] == move.way[n]) == same] for same in (True, False))
     turns = {k: move.way[n] - move.way[k] for k in others}
     for spots, ways, _ in ends(solids[n], BESIDE * cell, SPOTS) if others else ():
@@ -368,7 +370,13 @@ def comes_out(move, solids, n, end, cell):
             spots, hair = spots[left], hair[left]
         spots = spots + hair
         over = {k: inside(spots, solids[k]) & inside(spots - 2 * hair, solids[k]) for k in others}  # not only right against it
-        if not len(spots) or not np.any(list(over.values()), 0).all():
+        buried = np.any(list(over.values()), 0)
+        for k in beyond if buried.any() and not move.way[n] else ():
+            low, high = bounds([move.parts[k]])
+            if ((spots > low) & (spots < high)).all(1)[~buried].any() and (solid := beyond[k]()) is not None:
+                left = buried | ~inside(spots, solid)
+                spots, buried, over = spots[left], buried[left], {k: some[left] for k, some in over.items()}
+        if not len(spots) or not buried.all():
             continue
         around = sorted((k for k in others if over[k].any()), key=lambda k: -over[k].sum())
 
@@ -394,7 +402,7 @@ def measured(move, stops):
     """Every place found, the solids of what is within reach, the parts there that are open or broken, and the two parts that come closest without a cut."""
     pin, parts, cell = move.pin, move.parts, move.size / FINE
     rings = Rings(pin, cell, np.concatenate([parts[n].points[rows] for n, rows in move.moving]))
-    solids, broken, found, closest = {}, [], [], (move.size / 10, None, None)
+    solids, beyond, broken, found, closest = {}, {}, [], [], (move.size / 10, None, None)
     for n, part in enumerate(parts):
         low, high = (f(rings.near(part.points[np.unique(part.faces)]), 0) for f in (np.min, np.max))
         if low[2] < rings.high and high[2] > rings.low and np.hypot(*np.maximum(np.maximum(low, -high), 0)[:2]) < rings.wide:
@@ -403,6 +411,8 @@ def measured(move, stops):
                 broken.append(n)
             else:
                 solids[n] = solid
+        else:
+            beyond[n] = lru_cache(None)(lambda part=part: measurable(part)[0])
     arcs = {n: rings.arcs(solid) for n, solid in solids.items()}
     farthest = [end for end in (max(stops), min(stops)) if end]
     for one, two in product(solids, repeat=2):
@@ -454,7 +464,7 @@ def measured(move, stops):
                 (low, high), (start, end) = (np.reshape(solid.bounding_box(), (2, 3)) for solid in (clay, b))
                 if (np.maximum(low - end, start - high) < closest[0]).all() and (near := apart(clay, b, closest[0])) < closest[0]:
                     closest = near, stop, (one, two)
-    found += [place for n in solids for end in farthest for place in comes_out(move, solids, n, end, cell)]
+    found += [place for n in solids for end in farthest for place in comes_out(move, solids, beyond, n, end, cell)]
     return sorted(found, key=lambda p: (not p.cuts, -p.far)), solids, broken, closest
 
 

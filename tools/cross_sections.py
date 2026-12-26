@@ -6,6 +6,11 @@ python cross_sections.py MODEL.glb --around 0.1 0.45 0.2 0.12 --out elbow.png
 
 Each cut is seen from the side it faces. Without --at, the cuts are spread evenly along the model,
 or along the area given with --around. A cut through an open surface is marked open.
+
+To see how far a badge or clasp stands out from what it sits on, cut once through its highest point, at a right angle to the
+surface under it: --around X Y Z HEIGHT --count 1 --ruler --facing YAW 0, where YAW is 90 more than the side that surface
+faces (117 for a flap that faces 27). A horizontal cut (--across y) shows how the surface is turned. Measure square to the surface
+in the picture; along the ruler, a tilted surface reads too much.
 """
 from dataclasses import replace
 

@@ -19,9 +19,14 @@ Find the camera with --marks (normal way):
        {"points": {"nose tip": [412, 233, "turn.png"], "chin": [408, 290, "turn.png"], "ear lobe": [1010, 262, "side.png"]},
         "pictures": [{"file": "photo.jpg", "points": {"nose tip": [541, 148], "chin": [525, 219], "ear lobe": [432, 170]}}]}
 
+     If you know the side a picture is seen from, add "angle": [yaw, elevation] to that picture, and two points are enough.
+     In a photo of another animal or design, the marks only give place, size and angle. It always differs from the clay, so
+     misses, red and blue are no faults there. Look at it beside the clay instead: turnaround_sheet.py --marks marks.json.
+
   4. Run with --marks marks.json --out match.png (omit --reference to match every picture in the file).
   5. Refine marks directly off match.png ([across, down, "match.png"] works for both clay and picture), saving to a
      new output file. Add --around ACROSS DOWN HEIGHT to zoom in without refitting the camera.
+     After larger changes to the clay, mark it again on a new sheet, above all if you use only two or three points.
 
 Green rings show the marks; over the reference, each ring stretches from your mark to where that spot lands on the clay.
 
@@ -69,7 +74,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 import build_clay
-from camera import every_part, find_camera, marks_of, open_marks, read_pair
+from camera import SURE, every_part, find_camera, marks_of, open_marks, read_pair
 from model import Unreadable, bounds
 from picture import PAPER, SMOOTH, TROUBLE, Camera, command, draw, in_rows, labels, mark, on_paper, page, pen_over, run, shown
 
@@ -100,14 +105,20 @@ def load(path):
         return picture
 
 
+def load_marked(path, given):
+    """A picture, turned back if its marks call it mirrored. Then it knows how wide it is."""
+    picture = load(path)
+    picture.info["mirrored"] = picture.width if given.get("mirror") else None
+    return picture.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if given.get("mirror") else picture
+
+
 def load_reference(args):
-    """The reference and the options. A picture the marks call mirrored is turned back, and the pixels in the options with it."""
-    reference = load(args.reference)
-    reference.info["mirrored"] = wide = reference.width if args.marks and marks_of(args.marks, args.reference)[1].get("mirror") else None
-    if not wide:
+    """The reference and the options. The pixels in the options are turned back with a mirrored picture."""
+    reference = load_marked(args.reference, marks_of(args.marks, args.reference)[1] if args.marks else {})
+    if not (wide := reference.info["mirrored"]):
         return reference, args
     box, around = args.box and [wide - args.box[2], args.box[1], wide - args.box[0], args.box[3]], args.around and [wide - args.around[0], *args.around[1:]]
-    return reference.transpose(Image.Transpose.FLIP_LEFT_RIGHT), argparse.Namespace(**{**vars(args), "box": box, "around": around})
+    return reference, argparse.Namespace(**{**vars(args), "box": box, "around": around})
 
 
 def title(reference):
@@ -170,20 +181,20 @@ def fit(points, camera, box, size, seen=True):
 
 
 def fit_spots(spots, camera, size):
-    """Put two places on the model as near to their pixels as an even scale and a move can. Also gives how far off they stay."""
+    """Put two or more places on the model as near to their pixels as an even scale and a move can. Also gives how far off they stay."""
     want, places = np.split(np.array(spots), [2], 1)
-    apart = want[1] - want[0]
+    apart = want - want.mean(0)
     if not apart.any():
-        raise Unreadable("Both spots fall on the same pixel.")
+        raise Unreadable("The spots all fall on the same pixel.")
 
     def error(camera):
         xy = camera.project(places, size)[:, :2]
-        got = xy[1] - xy[0]
+        got = xy - xy.mean(0)
         if np.linalg.norm(got) < 1e-3:
-            raise Unreadable("The two spots line up behind each other from this angle.")
-        if got @ apart <= 0:
-            raise Unreadable("The two spots appear reversed on the model. Confirm their order and the camera angle.")
-        return got @ got / (got @ apart), xy.mean(0) - want.mean(0)
+            raise Unreadable("The spots line up behind each other from this angle.")
+        if (got * apart).sum() <= 0:
+            raise Unreadable("The spots appear reversed on the model. Confirm their order and the camera angle.")
+        return (got ** 2).sum() / (got * apart).sum(), xy.mean(0) - want.mean(0)
     camera = settle(camera, size, error)
     return camera, np.linalg.norm(camera.project(places, size)[:, :2] - want, axis=1).max()
 
@@ -234,6 +245,7 @@ class LinedUp:
     more: list = field(default_factory=list)   # details to print
     marks: dict = field(default_factory=dict)  # by name, the pixel of each mark and of the same place on the model
     directions: dict = field(default_factory=dict)  # by name, the ends of each line along the model, as marked and as this camera sees them
+    places: np.ndarray = None                  # where the marks are on the model
     around: list = None                        # the close-up to show when the marks cover only a part
 
 
@@ -292,14 +304,25 @@ def line_up(args, parts, reference):
 
 
 def match(args, parts, size):
-    parts = every_part(args, parts)
-    found = find_camera(parts, *read_pair(args.marks, args.reference, parts, args.out, size[0]), size, (args.yaw, args.elevation, args.roll, args.fov), args.around)
-    beside = found.pop("beside")
-    if beside and not marks_of(args.marks, args.reference)[1].get("mirror"):
-        found["more"].append(f'To see this picture beside the clay there, add: --reference "{args.reference}" {beside}')
-        if found["camera"].fov:
-            found["more"].append("That angle is right in the middle of this close-up. The picture has perspective, so away from there it shows the clay from another angle.")
-    return found
+    return place(args, every_part(args, parts), size, *marks_of(args.marks, args.reference), (args.yaw, args.elevation, args.roll, args.fov), args.around)
+
+
+def place(args, parts, size, marks, given, held=(None,) * 4, around=None):
+    """The camera of a picture from its marks. When they say its angle, the points only say where it sits and how large it is."""
+    points, pixels, lines = read_pair(args.marks, marks, given, parts, args.out, size[0])
+    angle, places = given.get("angle"), np.array(list(points.values()))
+    if angle is None or not parts or any(v is not None for v in held):
+        return {**find_camera(parts, points, pixels, lines, size, held, around), "places": places}
+    if len(points) < 2:
+        raise Unreadable(f"Mark two or more points in {Path(given['file']).name} that are also on the model. They say where it sits and how large it is.")
+    camera, off = fit_spots(np.c_[pixels, places], Camera(*angle[:2], tuple(places.mean(0)), 4 * np.linalg.norm(np.ptp(places, 0)) or 1, *angle[2:]), size)
+    there, wrong = camera.project(places, size)[:, :2], []
+    turn = np.degrees(np.angle(np.vdot((there - there.mean(0)) @ [1, 1j], (pixels - pixels.mean(0)) @ [1, 1j])))
+    if abs(turn) > 2 * SURE:  # two animals differ by a few degrees
+        wrong.append(f"The marks lie {abs(turn):.0f}° {'clockwise' if turn > 0 else 'counterclockwise'} of the same places on the clay. If the marks and the angle are right, "
+                     f"the subject is tilted in the picture. Then turn the clay to match: \"angle\": [{angle[0]:g}, {angle[1]:g}, {camera.roll + turn:.0f}].")
+    return dict(camera=camera, places=places, marks=dict(zip(points, np.stack([pixels, there], 1))), wrong=wrong,
+                fitted=f"Placed by {len(points)} points at the angle in the marks file, within {max(np.ceil(off), 1):.0f} px.")
 
 
 def line_up_options(ap, close="", several=False):
