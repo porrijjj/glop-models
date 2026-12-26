@@ -13,9 +13,12 @@ Spots appear in priority order (up to 8 per page; use --page for the rest, or --
   1. Open ends that stop short: flat cut ends (such as a hair lock root or strap end) stopping just short of another part
      with a visible gap.
   2. Parts touching nothing, shown beside their nearest neighbor. That is right for what is meant to hang or turn free.
-  3. What differs between every two parts, closest to touching first: their narrowest gap, their shallowest and deepest
-     overlap, and everything that comes out on the other side, as a knee through cloth or a pin through a plate.
-  4. All other pairs between the same parts, such as the rest of forty gills in one head. The page says where they start.
+  3. What is unlike the rest between every two parts, closest to touching first. Contacts float near, touch, overlap or are
+     wholly inside. What only a few of them do comes here whole, as one buried rivet of sixteen. Of what many do, the
+     narrowest and widest gap and the shallowest and deepest overlap come here, with any few that stand apart from the
+     rest. So does everything that comes out on the other side, as a knee through cloth or a pin through a plate.
+  4. All other pairs between the same parts, such as the rest of forty locks of hair on one head. The page says where they
+     start and what they do. Skim them too: a rivet in the wrong place looks like all others here.
 
 No open ends on page 1 does not mean all contacts are right: rounded tips that stop short, wide flat ends that leave only a
 thin slit, cloth standing off all around, and clay that bulges through cloth without a separate patch showing do not
@@ -25,7 +28,7 @@ point of one part's surface inside the other. Compare every contact against the 
 import sys
 from collections import Counter
 from dataclasses import replace
-from itertools import combinations
+from itertools import combinations, pairwise
 
 import numpy as np
 from manifold3d import Error, Manifold, Mesh64
@@ -39,6 +42,8 @@ from surface import EXACT, surface
 NEAR = 0.01      # of the model's longest side
 AT_ONCE = 20_000  # pairs of a point and a face worked on together. More are split into points closer together first
 PAIRS = 8        # on one page
+STATES = ["only near", "touching", "overlapping", "wholly inside"]
+JUMP = 2         # times as deep or as far off as the next: the few beyond it stand apart from the rest
 SLIVER = 64      # of the distance looked at: what is thinner does not come out on the other side
 MANY = 200       # shapes, from which on it takes minutes
 SAME = 1000      # what two solids share is this much deeper than either goes under the other when they are the same
@@ -247,9 +252,41 @@ def open_ends(number, solids, parts, near):
 
 
 def comes_out(one, two, least):
-    """Whether a solid goes through another and shows again behind it: it falls into more pieces where the other is cut away. Slivers do not count."""
-    whole, left = (sum(2 * piece.volume() > least * piece.surface_area() for piece in solid.decompose()) for solid in (one, one - two))
-    return left > whole
+    """Where a solid goes through another and shows again behind it: a place on every piece that is cut off when the other is taken away, without the
+    largest of each shape. Slivers do not count."""
+    def pieces(solid):
+        return sorted((p for p in solid.decompose() if 2 * p.volume() > least * p.surface_area()), key=lambda p: -p.volume())
+    shapes = one.decompose()
+    if min(shape.volume() for shape in shapes) < 0:  # a hollow belongs to the shape around it
+        shapes = [one]
+    spots = [corners(piece) for shape in shapes for piece in pieces(shape - two)[len(pieces(shape)):]]
+    return [nearest((c.min((0, 1)) + c.max((0, 1)))[None] / 2, c)[0] for c in spots]
+
+
+def reachable(low, high, corners):
+    """The faces that can be the nearest to a place in this box."""
+    middle = corners.mean(1)
+    away = np.linalg.norm(middle - (low + high) / 2, axis=1)
+    return corners[away - np.linalg.norm(corners - middle[:, None], axis=2).max(1) <= away.min() + 1.001 * np.linalg.norm(high - low)]
+
+
+def unlike(some, states, sizes):
+    """Which of the pairs between two parts are unlike the rest. `some` is sorted by size. What at most a quarter of them do comes whole. Of what more
+    do, both ends come, with the few beyond a clear jump."""
+    def few(pairs):
+        return min(len(pairs) // 4, PAIRS)
+    found = []
+    for state, name in enumerate(STATES):
+        alike = [pair for pair in some if states[pair] == state]
+        if len(alike) <= few(some):
+            found += alike
+        elif name == "touching":
+            found.append(alike[0])
+        else:
+            for line in (alike, alike[::-1]):
+                jumps = [max(a, b) / min(a, b) for a, b in pairwise(sizes[pair] for pair in line[:few(alike) + 1])]
+                found += line[:np.argmax(jumps) + 1 if max(jumps, default=0) > JUMP else 1]
+    return found
 
 
 def apart(one, two, near):
@@ -268,17 +305,15 @@ def contact(one, two, near):
     a, b = corners(one), corners(two)
     exact = EXACT * max(np.abs(a).max(), np.abs(b).max())
 
-    def depth(points):
-        return np.max([np.linalg.norm(nearest(points, c) - points, axis=1) for c in (a, b)], 0)
-
     def deepest(solid):
-        here, tried, deep = search(solid, depth)
-        there = max((nearest(here[None], c)[0] for c in (a, b)), key=lambda p: np.linalg.norm(p - here))
+        here, tried, deep = search(solid, lambda points: np.max([np.linalg.norm(nearest(points, c) - points, axis=1) for c in skins], 0))
+        there = max((nearest(here[None], c)[0] for c in skins), key=lambda p: np.linalg.norm(p - here))
         rim = tried[deep < exact]  # where one surface goes under the other
         return -np.linalg.norm(there - here), here, there, rim if len(rim) else here[None]
     shared = one ^ two
     if not shared.is_empty():
         low, high = np.reshape(shared.bounding_box(), (2, 3))
+        skins = [reachable(low, high, c) for c in (a, b)]
         *found, rim = deepest(shared)
         if -found[0] < (high - low).min() / SAME:  # maybe one surface lies on the other. Then only slices of what they share show how deep it is
             along = np.eye(3)[(high - low).argmax()]
@@ -400,7 +435,7 @@ def part_contacts(args, parts):
         inside[part.group] += count
         if solid is not None:
             solids[number] = solid
-    exact, close, beside, through = EXACT * np.abs(bounds(parts)).max(), [], [], {}
+    exact, close, beside, through, met, states = EXACT * np.abs(bounds(parts)).max(), [], [], {}, {}, {}
     for pair in combinations(solids, 2):
         one, two = (solids[n] for n in pair)
         (low, high), (start, end) = (np.reshape(s.bounding_box(), (2, 3)) for s in (one, two))
@@ -408,10 +443,14 @@ def part_contacts(args, parts):
         # Hair can be hundreds of shapes in one part. Which of those touch is enough here, and how far apart they are is only measured for what is loose.
         reach = near if other else 2 * exact
         gap = reach if far >= reach else apart(one, two, near) if other else one.min_gap(two, reach)
-        if not gap and not (shared := one ^ two).is_empty():
-            close.append((2 * shared.volume() / shared.surface_area(), pair, True))  # about as deep as it is thick
-            if other and close[-1][0] > exact and (out := [n for n, a, b in ((pair[0], one, two), (pair[1], two, one)) if comes_out(a, b, near / SLIVER)]):
-                through[pair] = out
+        states[pair] = int(gap <= exact)
+        if not gap and other and not (one ^ two).is_empty():
+            met[pair] = contact(one, two, near)
+            close.append((abs(met[pair][0]), pair, True))
+            if met[pair][0] < 0:
+                states[pair] = 2 + ((low >= start).all() and (high <= end).all() and (one - two).is_empty() or (start >= low).all() and (end <= high).all() and (two - one).is_empty())
+                if out := {n: spots for n, a, b in ((pair[0], one, two), (pair[1], two, one)) if (spots := comes_out(a, b, near / SLIVER))}:
+                    through[pair] = out
         elif gap < reach:
             close.append((gap, pair, gap <= exact))
         elif far < near and not other:
@@ -428,12 +467,11 @@ def part_contacts(args, parts):
     close.sort()
     pairs = [pair for _, pair, _ in close if parts[pair[0]].group != parts[pair[1]].group]
     beside = [next((pair for _, pair, _ in close if (pair[0] in some) != (pair[1] in some)), None) for some in loose]
-    between, sunk, differ = {}, {pair for deep, pair, touch in close if touch and deep > exact}, set(through)
+    between, sizes, differ = {}, {pair: size for size, pair, _ in close}, set(through)
     for pair in pairs:
         between.setdefault(frozenset(parts[n].group for n in pair), []).append(pair)
     for some in between.values():
-        deeper, clear = ([pair for pair in some if (pair in sunk) == deep] for deep in (True, False))
-        differ |= {*clear[:1], *deeper[:1], *deeper[-1:]}
+        differ |= set(unlike(some, states, sizes))
     short = [((n, other), found) for n in solids for other, found in open_ends(n, solids, parts, near)]
     first = dict.fromkeys(filter(None, [*beside, *(pair for pair in pairs if pair in differ)]))
     same = [pair for pair in pairs if pair not in first]
@@ -464,8 +502,10 @@ def part_contacts(args, parts):
         facts[-1] += f" By part: {listed([f'{name} ({count})' for name, count in Counter(map(both, pairs)).most_common()], 4)}."
     if same:
         start = len(shown) - len(same)
-        facts.append(f"The first {start} show what differs: for every two parts their narrowest gap, shallowest and deepest overlap, and all that comes out on the other side. "
-                     f"The other {len(same)} are between the same parts, from number {start + 1} on page {start // PAIRS + 1}.")
+        rest = Counter(states[pair] for pair in same)
+        facts.append(f"The first {start} show what is unlike the rest between every two parts: what only a few of them do, the narrowest and widest gap, the shallowest and deepest "
+                     f"overlap, and all that comes out on the other side. The other {len(same)} start with number {start + 1} on page {start // PAIRS + 1}: "
+                     f"{', '.join(f'{rest[n] or 'none'} {state}' for n, state in enumerate(STATES))}.")
     if held := [f"{name} ({count})" for (_, name), count in inside.most_common() if count > 1]:
         facts.append(f"Shapes inside the same part are not compared: {listed(held, 4)}. Add --only PART to compare the shapes inside one part.")
     if len(solids) < len(parts):
@@ -474,12 +514,15 @@ def part_contacts(args, parts):
         facts.append(f"Page {args.page} of {pages}." + (f" Add --page {args.page + 1} for the next pairs." if args.page < pages else ""))
     words, tiles = [f if isinstance(f, str) else f[0] for f in facts], []
     for number, ((i, j), end) in list(enumerate(shown, 1))[(args.page - 1) * PAIRS:args.page * PAIRS]:
-        found = end or contact(solids[i], solids[j], near)
+        key = min((i, j), (j, i))
+        found = end or met.get(key) or contact(solids[i], solids[j], near)
         within = [which for which, m, n in (("first", i, j), ("second", j, i)) if found[3] and (solids[m] - solids[n]).is_empty()]
         seen = f"open end stops about {length(found[0], 2)} short" if end else fact(found[0], found[3], within and within[0])
-        seen += "".join(f", {names[n]} comes out on the other side" for n in through.get((i, j), ()))
-        many = len(between.get(frozenset(parts[n].group for n in (i, j)), ()))
-        words.append(f"{number}. {names[i]} + {names[j]}: {seen}, near {place((found[1] + found[2]) / 2)}" + f" (one of {many} between {both((i, j))})" * (many > 3))
+        out, some = through.get(key, {}), between.get(frozenset(parts[n].group for n in (i, j)), ())
+        words.append(f"{number}. {names[i]} + {names[j]}: {seen}, near {place((found[1] + found[2]) / 2)}"
+                     + "".join(f"; {names[n]} comes out on the other side near {listed([place(spot) for spot in spots], 4)}" for n, spots in out.items())
+                     + f" (one of {len(some)} between {both((i, j))}, {sum(states[pair] == states[key] for pair in some)} of them {STATES[states[key]]})" * (len(some) > 3))
+        seen += "".join(f", {names[n]} comes out on the other side" for n in out)
         tile, cut, _, squares = close_ups([parts[i], parts[j]], found, whole)
         tiles += [(tile, f"{number}. {names[i]} + {names[j]}"), (cut, f"{seen[0].upper()}{seen[1:]}. {squares}")]
     if tiles:
