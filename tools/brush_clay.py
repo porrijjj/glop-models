@@ -171,8 +171,10 @@ def land(clay, s, flip, say):
     axes = view.axes() * over[:, None]
     seen, found = clay.points[clay.faces] @ axes, []
     path = curve(s["at"] @ [way * over for _, way in view.ruler()], s["wide"] / FINE) @ axes
-    near = seen[((seen[..., :2].min(1) <= path[:, :2].max(0)) & (seen[..., :2].max(1) >= path[:, :2].min(0))).all(1)]
-    for place in path[len(path) // 2:][:1] if s["around"] else path:
+    for i, place in enumerate(places := path[len(path) // 2:][:1] if s["around"] else path):
+        if i % 32 == 0:  # only the clay beside the next few places, or a slanted path looks through nearly all of it
+            some = places[i:i + 32, :2]
+            near = seen[((seen[..., :2].min(1) <= some.max(0)) & (seen[..., :2].max(1) >= some.min(0))).all(1)]
         high = cast(near, place[:2], np.ptp(seen[..., 2]))[0]
         if len(high) < 2 and flip:
             raise Unreadable(f'{s["where"]} lands, but its mirrored copy misses. Move it, or remove "mirror" and add a stroke for the other side.')
@@ -185,7 +187,7 @@ def land(clay, s, flip, say):
             raise Unreadable(f"{s['where']} misses. In that view there is no clay at {here}. The nearest is at {there}.")
         found.append([[*place[:2], z] for z in (high[0], max(high[1], high[0] - s["wide"]))])
     if s["around"]:
-        return ring(clay, path, axes, found[0][0], s["wide"])
+        return ring(clay, path, axes, found[0][0], s["wide"], s["where"])
     front, back = (np.array(found) @ axes.T).transpose(1, 0, 2)
     for a, b in pairwise(front):
         if np.linalg.norm(b - a) > s["wide"] / 2:
@@ -195,7 +197,7 @@ def land(clay, s, flip, say):
     return front, back
 
 
-def ring(clay, path, axes, start, wide):
+def ring(clay, path, axes, start, wide, where):
     """The line all the way around the clay where a cut along the path, straight through in the view, comes out, and what is straight in from it.
 
     It is the one that goes through `start`. The path runs on past both its ends.
@@ -213,6 +215,8 @@ def ring(clay, path, axes, start, wide):
         clay.split(side, edges, long, wanted)
     left = aside > 0
     crossed = left[edges[:, 0]] != left[edges[:, 1]]
+    if not crossed.any():
+        raise Unreadable(f"{where} runs along the very end of the clay. Move it a little inward.")
     a, b = aside[edges].T
     share = (a / np.where(crossed, a - b, 1))[:, None]
     spots = (1 - share) * clay.points[edges[:, 0]] + share * clay.points[edges[:, 1]]
