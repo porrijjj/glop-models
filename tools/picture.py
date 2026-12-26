@@ -179,7 +179,7 @@ def draw_each(parts, camera, size, looks, crop=None, paint=None):
     """The same picture in several looks: a light, and nothing or a `wear` that lays other colors over the clay. From places on the clay and the
     way it faces there, `wear` gives a color for each and how much of it shows."""
     left, top, zoom, w, h = crop or (0, 0, 1, *size)
-    shows = [(*view, [p.path for p in parts]) for view in shown((round(w), round(h)), (left, top, zoom), astuple(camera), size)]
+    shows = [(*view, [p.path for p in parts], any(len(parts) < p.among for p in parts)) for view in shown((round(w), round(h)), (left, top, zoom), astuple(camera), size)]
     w, h, zoom = round(w * SMOOTH), round(h * SMOOTH), zoom * SMOOTH
     near, face, spots = seen(parts, camera, size, (left, top), zoom, (w, h))
     hit, axes, before = np.flatnonzero(near > -np.inf), camera.axes(), 0
@@ -571,10 +571,8 @@ def run(tool, ap):
         spare(args.out, *args.models, *filter(None, [getattr(args, "reference", None)]))
         parts = read(args.models, args.only)
         sheet, words, fine = tool(args, parts)
-        note, views, whole = PngInfo(), sheet.info.get("views", ()), sorted(p.path for p in parts)
-        note.add_text("views", json.dumps(views, default=float))
-        if args.only or any(sorted(paths) != whole for view in views for paths in view[7:]):  # some views show only a few parts
-            note.add_text("only", "yes")
+        note = PngInfo()
+        note.add_text("views", json.dumps(sheet.info.get("views", ()), default=float))
         try:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             sheet.save(args.out, pnginfo=note)

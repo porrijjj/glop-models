@@ -16,6 +16,8 @@ This tool cuts through the clay like slicing a loaf of bread, opening up tight s
 
 Outside renders hide whether a thin scarf tail has real thickness, whether two parts bury inside each other, or whether a narrow gap between a flipper and belly stays open all the way through. Cutting straight across the join settles all three in one look.
 
+You can also measure how far raised trim (such as a badge or clasp) stands out from the surface under it. Take one cut through the trim's highest point at a right angle to that surface (a horizontal cut first shows which way a turned surface faces), turn on the ruler, and read the height square to the surface; along the ruler itself, a tilted surface reads too much.
+
 ## What slices miss
 
 Cross sections only reveal the exact planes you slice through, so a dent or hole sitting between two cut lines will not appear. Slices also say nothing about likeness to a reference picture or how the silhouette feels in the round.
