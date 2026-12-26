@@ -8,22 +8,24 @@ Find the camera with --marks (normal way):
 
   1. Render a clay sheet with turnaround_sheet.py (saved sheets remember their cameras and parts). Use the uncropped
      photo, as cropping bends the camera; zoom in with --around instead.
-  2. Pick 8 or more firm points visible in both (such as eye corners, nose tip, chin, ear lobe or corners of a
+  2. Pick 8 or more firm points visible in both (such as eye corners, nose tip, ear lobe or corners of a
      machine), spread across width, height and depth. Avoid hair or fur.
   3. Put their pixels in marks.json (each model point is [across, down, "sheet.png"] measured from the sheet's
      top-left corner, or [x, y, z] in meters; read it on a view where that spot faces you, not at the edge of the
      outline; on a multi-version sheet, read from the current version; omit hidden points per picture). Pixels in a
      picture count in the file's own size, not in a scaled view of it. If a picture is a mirror image, add
-     "mirror": true and keep its file and pixels as they are; every tool turns it back:
+     "mirror": true and keep its file and pixels as they are; every tool turns it back, and an "angle" is the side it
+     shows then:
 
-       {"points": {"nose tip": [412, 233, "turn.png"], "chin": [408, 290, "turn.png"], "ear lobe": [1010, 262, "side.png"]},
-        "pictures": [{"file": "photo.jpg", "points": {"nose tip": [541, 148], "chin": [525, 219], "ear lobe": [432, 170]}}]}
+       {"points": {"nose tip": [412, 233, "turn.png"], "eye corner": [448, 190, "turn.png"], "ear lobe": [1010, 262, "side.png"]},
+        "pictures": [{"file": "photo.jpg", "points": {"nose tip": [541, 148], "eye corner": [576, 97], "ear lobe": [432, 170]}}]}
 
      If you know the side a picture is seen from, add "angle": [yaw, elevation] to that picture, and two points are enough.
      In a photo of another animal or design, the marks only give place, size and angle. It always differs from the clay, so
      misses, red and blue are no faults there. Look at it beside the clay instead: turnaround_sheet.py --marks marks.json.
 
-  4. Run with --marks marks.json --out match.png (omit --reference to match every picture in the file).
+  4. Run with --marks marks.json --out match.png (omit --reference to match every picture in the file, which also works
+     for one picture with several views, listed once for each).
   5. Refine marks directly off match.png ([across, down, "match.png"] works for both clay and picture), saving to a
      new output file. Add --around ACROSS DOWN HEIGHT to zoom in without refitting the camera.
      After larger changes to the clay, mark it again on a new sheet, above all if you use only two or three points.
@@ -50,7 +52,8 @@ Direction lines (find the angle without relying on the clay):
 
 Roll and perspective stay off unless the marks clearly call for them. Pass --yaw, --elevation, --roll or --fov to
 keep a value fixed. Red warnings flag an unreliable camera or marks that no single camera can explain. With --only,
-the whole model still finds the camera.
+the whole model still finds the camera, and just that part's outline is drawn over the picture, also where something
+covers it there. On a transparent background, red and blue then compare that part with the whole subject.
 
 depth_map.py finds the camera from the same marks file. shape_comparison.py reads it too, but needs "base" in it (two
 of the points) and the camera's --yaw and --elevation, as printed here.
@@ -74,11 +77,12 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 import build_clay
-from camera import SURE, every_part, find_camera, marks_of, open_marks, read_pair
+from camera import SURE, every_part, find_camera, marks_of, open_marks, picture_names, read_pair
 from model import Unreadable, bounds
 from picture import PAPER, SMOOTH, TROUBLE, Camera, command, draw, in_rows, labels, mark, on_paper, page, pen_over, run, shown
 
 OUTLINE, MISSING, SPOT, LINE = "#ff1f6b", "#1677d2", "#12a150", "#00b4d8"
+MISFIT = 0.2  # of the span across the points: more than photos of other animals miss by from the right side
 TALL, WIDE = 1000, 2000  # pixels: one picture, and a row of them
 
 
@@ -114,7 +118,7 @@ def load_marked(path, given):
 
 def load_reference(args):
     """The reference and the options. The pixels in the options are turned back with a mirrored picture."""
-    reference = load_marked(args.reference, marks_of(args.marks, args.reference)[1] if args.marks else {})
+    reference = load_marked(args.reference, marks_of(args)[1] if args.marks else {})
     if not (wide := reference.info["mirrored"]):
         return reference, args
     box, around = args.box and [wide - args.box[2], args.box[1], wide - args.box[0], args.box[3]], args.around and [wide - args.around[0], *args.around[1:]]
@@ -304,12 +308,14 @@ def line_up(args, parts, reference):
 
 
 def match(args, parts, size):
-    return place(args, every_part(args, parts), size, *marks_of(args.marks, args.reference), (args.yaw, args.elevation, args.roll, args.fov), args.around)
+    return place(args, every_part(args, parts), size, *marks_of(args), (args.yaw, args.elevation, args.roll, args.fov), args.around)
 
 
 def place(args, parts, size, marks, given, held=(None,) * 4, around=None):
     """The camera of a picture from its marks. When they say its angle, the points only say where it sits and how large it is."""
     points, pixels, lines = read_pair(args.marks, marks, given, parts, args.out, size[0])
+    if not parts and not lines:
+        raise Unreadable('Pass a model too. Points only say something together with one, and before there is one only lines under "directions" find the camera.')
     angle, places = given.get("angle"), np.array(list(points.values()))
     if angle is None or not parts or any(v is not None for v in held):
         return {**find_camera(parts, points, pixels, lines, size, held, around), "places": places}
@@ -317,12 +323,19 @@ def place(args, parts, size, marks, given, held=(None,) * 4, around=None):
         raise Unreadable(f"Mark two or more points in {Path(given['file']).name} that are also on the model. They say where it sits and how large it is.")
     camera, off = fit_spots(np.c_[pixels, places], Camera(*angle[:2], tuple(places.mean(0)), 4 * np.linalg.norm(np.ptp(places, 0)) or 1, *angle[2:]), size)
     there, wrong = camera.project(places, size)[:, :2], []
-    turn = np.degrees(np.angle(np.vdot((there - there.mean(0)) @ [1, 1j], (pixels - pixels.mean(0)) @ [1, 1j])))
-    if abs(turn) > 2 * SURE:  # two animals differ by a few degrees
-        wrong.append(f"The marks lie {abs(turn):.0f}° {'clockwise' if turn > 0 else 'counterclockwise'} of the same places on the clay. If the marks and the angle are right, "
-                     f"the subject is tilted in the picture. Then turn the clay to match: \"angle\": [{angle[0]:g}, {angle[1]:g}, {camera.roll + turn:.0f}].")
+    seen, want = ((xy - xy.mean(0)) @ [1, 1j] for xy in (there, pixels))
+    turned, span = np.vdot(seen, want) / np.vdot(seen, seen), np.linalg.norm(np.ptp(pixels, 0))
+    turn, rest = np.degrees(np.angle(turned)), np.abs(seen * turned - want).max()  # what no tilt can explain
+    if rest > MISFIT * span:
+        wrong.append(f"The points do not fit this angle: one misses by {rest / span:.0%} of the span across them, however the clay is tilted. Inspect the angle first, then the marks. "
+                     "An animal or design with very different proportions can cause it too.")
+    elif abs(turn) > 2 * SURE:  # two animals differ by a few degrees, if the marks are firm and far apart
+        wrong.append(f"The marks lie {abs(turn):.0f}° {'clockwise' if turn > 0 else 'counterclockwise'} of the same places on the clay. If the marks and the angle are right, the subject is "
+                     "tilted in the picture, or its proportions differ, as those of another animal do. "
+                     f"For a tilt, turn the clay to match: \"angle\": [{angle[0]:g}, {angle[1]:g}, {camera.roll + turn:.0f}].")
+    share, unused = f" ({off / span:.0%} of the span across them)" * (len(points) > 2), " The direction lines are not used, as the file gives the angle." * bool(lines)
     return dict(camera=camera, places=places, marks=dict(zip(points, np.stack([pixels, there], 1))), wrong=wrong,
-                fitted=f"Placed by {len(points)} points at the angle in the marks file, within {max(np.ceil(off), 1):.0f} px.")
+                fitted=f"Placed by {len(points)} points at the angle in the marks file, within {max(np.ceil(off), 1):.0f} px{share}.{unused}")
 
 
 def line_up_options(ap, close="", several=False):
@@ -404,18 +417,18 @@ def every_picture(args, parts, tool):
     """What the tool draws of each picture in the marks, one below the other."""
     if not args.marks:
         raise Unreadable("Pass --reference, or --marks with the pictures to match.")
-    files, rows, said = [args.marks.parent / given["file"] for given in open_marks(args.marks)["pictures"]], [], []
+    files, rows, said = [args.marks.parent / given["file"] for given in open_marks(args.marks, twice=True)["pictures"]], [], []
     if len(files) > 1 and (one := next((name for name in ("around", "lines", "box") if getattr(args, name, None)), None)):
         raise Unreadable(f"--{one} works on one picture at a time. Pass --reference to choose which picture.")
-    for file in files:
+    for number, (file, name) in enumerate(zip(files, picture_names(files))):
         try:
-            sheet, words, _ = tool(argparse.Namespace(**{**vars(args), "reference": file}), parts)
+            sheet, words, _ = tool(argparse.Namespace(**{**vars(args), "reference": file, "number": number}), parts)
         except Unreadable as e:
             if len(files) == 1:
                 raise
             sheet, words = Image.new("RGB", (1, 1), PAPER), str(e)
-        rows.append([(sheet, file.name if sheet.width > 1 else (f"{file.name}: {words}", TROUBLE))])
-        said.append(f"{file.name}: {words.removeprefix(f'{args.out}: ')}")
+        rows.append([(sheet, name if sheet.width > 1 else (f"{name}: {words}", TROUBLE))])
+        said.append(f"{name}: {words.removeprefix(f'{args.out}: ')}")
     return (sheet, words, True) if len(files) == 1 else (page("Every picture", [], rows), f"{args.out}:\n" + "\n\n".join(said), True)
 
 

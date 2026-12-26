@@ -18,17 +18,19 @@ Reference pictures beside the clay (--marks):
 
   Every picture in the marks file is shown once, beside clay seen from its own angle, at the same place and size. The file
   is the one reference_overlay.py uses, so marks you already have are enough. For a new picture, mark two or more places
-  that show in it and on the clay, far apart, such as an eye and the chin. Give the pixels of both, and the side the picture
-  is seen from as "angle": [yaw, elevation]:
+  that show in it and on the clay, far apart, such as an eye corner and the nose tip, or two far corners of a machine
+  (a chin has no firm point from the side). Give the pixels of both, and the side the picture is seen from as
+  "angle": [yaw, elevation]:
 
-    {"points": {"eye": [412, 233, "turn.png"], "chin": [408, 290, "turn.png"]},
-     "pictures": [{"file": "front.jpg", "angle": [0, 10], "points": {"eye": [541, 148], "chin": [525, 219]}},
-                  {"file": "side.jpg", "angle": [90, 0], "points": {"eye": [310, 180], "chin": [262, 390]}}]}
+    {"points": {"eye corner": [448, 190, "turn.png"], "nose tip": [412, 233, "turn.png"]},
+     "pictures": [{"file": "front.jpg", "angle": [0, 10], "points": {"eye corner": [576, 97], "nose tip": [541, 148]}},
+                  {"file": "side.jpg", "angle": [90, 0], "points": {"eye corner": [310, 180], "nose tip": [232, 240]}}]}
 
   Without "angle", 8 or more points find the camera, with its roll and perspective (such views have no --ruler). A wrong
   "angle" is not caught, so compare how both are turned and adjust it. A third number in "angle" turns the clay clockwise,
-  for a tilted head or picture. If one picture shows several views, list it once for each. The sheet shows the area the marks cover;
-  --around shows another place, and --angle adds clay from other sides. If a place or size looks off, reference_overlay.py
+  for a tilted head or picture. If one picture shows several views, list it once for each. The sheet shows the area the marks
+  cover, so with marks near each other add --around to see more, and --angle adds clay from other sides. About four to six
+  pictures in one marks file keep the sheet readable. If a place or size looks off, reference_overlay.py
   with the same file puts a ring on every mark. After larger changes to the clay, mark it again on a new sheet.
   Photos of other animals or designs work too: there the marks only give place, size and angle, and a difference from the
   clay is no fault by itself. Look for what all the photos share.
@@ -39,7 +41,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from camera import every_part, open_marks, side
+from camera import every_part, open_marks, picture_names, side
 from cross_sections import colors
 from model import Unreadable, read, told_apart
 from picture import LIGHT, OTHER_LIGHT, PAPER, TROUBLE, Camera, angle, close, close_up, command, draw_all, frame, in_rows, legend, length, on_paper, page, ruler, run, solid
@@ -64,8 +66,8 @@ def beside(args, parts):
     """The pictures in the marks that show the place, and for each the camera that its marks give, the size of the whole picture, the piece of it to
     draw and a caption. Then the place, height and words of this close-up, and what to say about the marks."""
     whole, marks, found, shown, shots, notes = every_part(args, parts), open_marks(args.marks, twice=True), [], [], [], []
-    for given in marks["pictures"]:
-        file = args.marks.parent / given["file"]
+    files = [args.marks.parent / given["file"] for given in marks["pictures"]]
+    for file, name, given in zip(files, picture_names(files), marks["pictures"]):
         try:
             picture = load_marked(file, given)
             seen = place(args, whole, picture.size, marks, given)
@@ -73,7 +75,7 @@ def beside(args, parts):
                 raise Unreadable("Direction lines do not say where the model sits. Add two or more points.")
         except Unreadable as e:
             raise Unreadable(str(e) if file.name in str(e) else f"{file.name}: {e}") from None
-        found.append((file.name, picture, seen))
+        found.append((name, picture, seen))
     places = np.concatenate([seen["places"] for *_, seen in found])
     point, tall, words = close(parts, args.around or [*(places.min(0) + places.max(0)) / 2, 1.6 * np.ptp(places, 0).max()])
     for name, picture, seen in found:

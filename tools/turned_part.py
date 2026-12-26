@@ -358,9 +358,10 @@ class Place:
     start: np.ndarray = None  # at `first`
 
 
-def comes_out(move, solids, beyond, n, end, cell):
+def comes_out(move, solids, beyond, broken, n, end, cell):
     """Every flat end of part `n` that is buried at rest in the parts that turn differently, all together, and comes into the open on the way. `beyond`
-    gives the solid of each still part out of reach, which can cover some of a still part's end all the way."""
+    gives the solid of each still part out of reach, which can cover some of a still part's end all the way. One that would matter and has none joins the
+    `broken`."""
     along, others = ([k for k in solids if k != n and (move.way[k] == move.way[n]) == same] for same in (True, False))
     turns = {k: move.way[n] - move.way[k] for k in others}
     for spots, ways, _ in ends(solids[n], BESIDE * cell, SPOTS) if others else ():
@@ -373,7 +374,11 @@ def comes_out(move, solids, beyond, n, end, cell):
         buried = np.any(list(over.values()), 0)
         for k in beyond if buried.any() and not move.way[n] else ():
             low, high = bounds([move.parts[k]])
-            if ((spots > low) & (spots < high)).all(1)[~buried].any() and (solid := beyond[k]()) is not None:
+            if not ((spots > low) & (spots < high)).all(1)[~buried].any():
+                continue
+            if (solid := beyond[k]()) is None:
+                broken.add(k)
+            else:
                 left = buried | ~inside(spots, solid)
                 spots, buried, over = spots[left], buried[left], {k: some[left] for k, some in over.items()}
         if not len(spots) or not buried.all():
@@ -402,13 +407,13 @@ def measured(move, stops):
     """Every place found, the solids of what is within reach, the parts there that are open or broken, and the two parts that come closest without a cut."""
     pin, parts, cell = move.pin, move.parts, move.size / FINE
     rings = Rings(pin, cell, np.concatenate([parts[n].points[rows] for n, rows in move.moving]))
-    solids, beyond, broken, found, closest = {}, {}, [], [], (move.size / 10, None, None)
+    solids, beyond, broken, found, closest = {}, {}, set(), [], (move.size / 10, None, None)
     for n, part in enumerate(parts):
         low, high = (f(rings.near(part.points[np.unique(part.faces)]), 0) for f in (np.min, np.max))
         if low[2] < rings.high and high[2] > rings.low and np.hypot(*np.maximum(np.maximum(low, -high), 0)[:2]) < rings.wide:
             solid = measurable(part)[0]
             if solid is None:
-                broken.append(n)
+                broken.add(n)
             else:
                 solids[n] = solid
         else:
@@ -464,7 +469,7 @@ def measured(move, stops):
                 (low, high), (start, end) = (np.reshape(solid.bounding_box(), (2, 3)) for solid in (clay, b))
                 if (np.maximum(low - end, start - high) < closest[0]).all() and (near := apart(clay, b, closest[0])) < closest[0]:
                     closest = near, stop, (one, two)
-    found += [place for n in solids for end in farthest for place in comes_out(move, solids, beyond, n, end, cell)]
+    found += [place for n in solids for end in farthest for place in comes_out(move, solids, beyond, broken, n, end, cell)]
     return sorted(found, key=lambda p: (not p.cuts, -p.far)), solids, broken, closest
 
 
@@ -512,7 +517,7 @@ def turned_part(args, parts):
     if args.end and not np.isfinite(args.end).all():
         raise Unreadable("The place after --end must be three numbers: X Y Z.")
     move = Move(args, parts)
-    found, solids, broken, closest = ([], {}, [], (0, 0, None)) if args.end else measured(move, stops)
+    found, solids, broken, closest = ([], {}, set(), (0, 0, None)) if args.end else measured(move, stops)
 
     def degrees(turn):
         return f"{round(turn, 1) + 0.0:g}°"
@@ -567,7 +572,7 @@ def turned_part(args, parts):
         limit = (f"Cuts thinner than {fine} can be missed between the angles drawn, as can cuts beside clay that overlaps or touches at rest and buried ends that "
                  f"are thinner than {wide}.")
         if broken:
-            facts.append(not_measured([names[n] for n in broken]))
+            facts.append(not_measured([names[n] for n in sorted(broken)]))
         if found:
             facts.append(f"{len(found)} {'place' if len(found) == 1 else 'places'} where parts cut in deeper than at rest, or a buried end comes out, deepest cut first. "
                          f"The angle where a cut starts is exact to {CLOSELY}°, except where it says about. "

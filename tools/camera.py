@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from build_clay import known, numbers, opened
-from model import Unreadable, bounds, listed, read
+from model import Unreadable, bounds, listed, read, told_apart
 from picture import SIDES, Camera, length, spare
 from soft_clay import cast
 
@@ -49,10 +49,21 @@ def open_marks(path, twice=False):
     return marks
 
 
-def marks_of(path, reference):
-    """The marks file, and what it says about this picture."""
-    marks = open_marks(path)
-    given = next((g for g in marks["pictures"] if (path.parent / g["file"]).resolve() == reference.resolve()), None)
+def picture_names(files):
+    """What to call each picture: its file name, with the folders that tell it from another file of that name, or a number when it is in the marks twice."""
+    files, names = [f.resolve() for f in files], {}
+    for name in {f.name for f in files}:
+        alike = list(dict.fromkeys(f for f in files if f.name == name))
+        folders = [f"{folder}/" for folder in told_apart([[f] for f in alike])] if len(alike) > 1 else [""]
+        names |= {f: folder + name for f, folder in zip(alike, folders)}
+    return [names[f] + f" ({files[:i].count(f) + 1})" * (files.count(f) > 1) for i, f in enumerate(files)]
+
+
+def marks_of(args):
+    """The marks file, and what it says about this picture. When every picture is asked for, `number` says which, as one file can be in there twice."""
+    path, reference, number = args.marks, args.reference, getattr(args, "number", None)
+    marks = open_marks(path, twice=number is not None)
+    given = marks["pictures"][number] if number is not None else next((g for g in marks["pictures"] if (path.parent / g["file"]).resolve() == reference.resolve()), None)
     if not given:
         raise Unreadable(f"{path.name} has no marks for {reference.name}. Its pictures: {', '.join(g['file'] for g in marks['pictures'])}.")
     return marks, given
@@ -100,7 +111,7 @@ def drawn(parts, paths, few, mark):
     unclear = {path for path in shown if shown[path] < there[path] and (few or places[path] > 1)}
     if gone or unclear:
         raise Unreadable(f"{mark}, which shows {listed(sorted('/'.join(path) for path in gone or unclear))}. "
-                         f"The model has {'no part of that name now' if gone else 'several parts of that name, and the sheet does not say which'}. Mark it on a new sheet.")
+                         f"The model has {'no part of that name now, or the sheet is an older one' if gone else 'several parts of that name, and the sheet does not say which'}. Mark it on a new sheet.")
     return kept
 
 
