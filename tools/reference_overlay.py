@@ -82,6 +82,7 @@ from model import Unreadable, bounds
 from picture import PAPER, SMOOTH, TROUBLE, Camera, command, draw, in_rows, labels, mark, on_paper, page, pen_over, run, shown
 
 OUTLINE, MISSING, SPOT, LINE = "#ff1f6b", "#1677d2", "#12a150", "#00b4d8"
+BEHIND = 0.2  # of how far apart places are: seen closer together than this, a few degrees more or less change the size too much
 MISFIT = 0.2  # of the span across the points: more than photos of other animals miss by from the right side
 TALL, WIDE = 1000, 2000  # pixels: one picture, and a row of them
 
@@ -194,8 +195,8 @@ def fit_spots(spots, camera, size):
     def error(camera):
         xy = camera.project(places, size)[:, :2]
         got = xy - xy.mean(0)
-        if np.linalg.norm(got) < 1e-3:
-            raise Unreadable("The spots line up behind each other from this angle.")
+        if np.linalg.norm(got) < BEHIND * np.linalg.norm(places - places.mean(0)) * size[1] / camera.height:
+            raise Unreadable("From this angle the places marked lie almost behind each other, so they cannot say how large the subject is. Check the angle, or mark places that lie apart in the picture.")
         if (got * apart).sum() <= 0:
             raise Unreadable("The spots appear reversed on the model. Confirm their order and the camera angle.")
         return (got ** 2).sum() / (got * apart).sum(), xy.mean(0) - want.mean(0)
@@ -419,7 +420,8 @@ def every_picture(args, parts, tool):
         raise Unreadable("Pass --reference, or --marks with the pictures to match.")
     files, rows, said = [args.marks.parent / given["file"] for given in open_marks(args.marks, twice=True)["pictures"]], [], []
     if len(files) > 1 and (one := next((name for name in ("around", "lines", "box") if getattr(args, name, None)), None)):
-        raise Unreadable(f"--{one} works on one picture at a time. Pass --reference to choose which picture.")
+        raise Unreadable(f"--{one} works on one picture at a time. " + ("Pass --reference to choose which picture." if len({f.resolve() for f in files}) == len(files) else
+                         "One picture is listed for several views, so put the marks of the view you want in a marks file of its own."))
     for number, (file, name) in enumerate(zip(files, picture_names(files))):
         try:
             sheet, words, _ = tool(argparse.Namespace(**{**vars(args), "reference": file, "number": number}), parts)

@@ -26,12 +26,13 @@ Reference pictures beside the clay (--marks):
      "pictures": [{"file": "front.jpg", "angle": [0, 10], "points": {"eye corner": [576, 97], "nose tip": [541, 148]}},
                   {"file": "side.jpg", "angle": [90, 0], "points": {"eye corner": [310, 180], "nose tip": [232, 240]}}]}
 
-  Without "angle", 8 or more points find the camera, with its roll and perspective (such views have no --ruler). A wrong
-  "angle" is not caught, so compare how both are turned and adjust it. A third number in "angle" turns the clay clockwise,
-  for a tilted head or picture. If one picture shows several views, list it once for each. The sheet shows the area the marks
-  cover, so with marks near each other add --around to see more, and --angle adds clay from other sides. About four to six
-  pictures in one marks file keep the sheet readable. If a place or size looks off, reference_overlay.py
-  with the same file puts a ring on every mark. After larger changes to the clay, mark it again on a new sheet.
+  Without "angle", 8 or more points find the camera, with its roll and perspective (such views have no --ruler). An
+  "angle" that is far off often gets a red warning, most of all with three or more points, but not always. So compare
+  how both are turned and adjust it. A third number in "angle" turns the clay clockwise, for a tilted head or picture.
+  If one picture shows several views, list it once for each. The sheet shows the area the marks cover, so with marks
+  near each other add --around to see more, and --angle adds clay from other sides. About four to six pictures in one
+  marks file keep the sheet readable. If a place or size looks off, reference_overlay.py with the same file puts a ring
+  on every mark. After larger changes to the clay, mark it again on a new sheet.
   Photos of other animals or designs work too: there the marks only give place, size and angle, and a difference from the
   clay is no fault by itself. Look for what all the photos share.
 """
