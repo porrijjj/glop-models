@@ -15,8 +15,8 @@ Think of holding a magnifying glass up to the tightest spot where two parts meet
 
 1. **Open ends that stop short:** a flat cut end (such as the root of a hair lock, the end of a strap, or the cut end of a scarf's tail) is usually buried inside another part, pressed flat against it, or hanging free. When one stops just short of another part with a gap you can see into, it appears first, and a red line at the top says how many were found.
 2. **Parts touching nothing:** a floating part, like a short scarf tail sitting off the back, is named at the top and shown beside its nearest neighbor. "Not touching any other part" is right for what is meant to hang or turn free, and a fault where the reference or notes show contact, or where the part should rest on something.
-3. **The closest contact for every two parts:** each pair of parts appears once where they are closest to just touching, because a tiny gap or shallow overlap is where mistakes hide.
-4. **All remaining pairs:** shown after that, closest to touching first.
+3. **What differs between every two parts:** closest to touching first, showing their narrowest gap, their shallowest and deepest overlap, and every spot where one part comes out on the other side of another (such as a knee through cloth or a pin through a plate).
+4. **All other pairs between the same parts:** nothing is left out; the rest (such as the remaining locks of hair on one head) come after that, closest to touching first, and the page says where they start.
 
 ## Good for hidden gaps and subtle collisions
 
@@ -28,5 +28,5 @@ To inspect separate layers inside one part, such as two wraps of a scarf, run th
 
 - **Numbers only:** the tool reports distances and overlap depths, while the reviewer decides against the reference whether two parts should touch, overlap or leave air between them.
 - **One spot per pair:** the tool shows only one spot for each pair: the deepest overlap if they overlap anywhere, or the narrowest gap if they do not. A collar pushed sideways can sink in on one side and float loose on the other, and only the sunken side appears.
-- **Not every loose end is found:** seeing no open ends on page one does not mean all contacts are right. A rounded tip that stops short, a wide flat end that leaves only a thin slit, cloth standing off the body all around, or clay poking through cloth will not appear first. Inspect the clay from all sides, and use the turnaround sheet's per-part color view to spot clay poking through.
+- **Not every loose end is found:** seeing no open ends on page one does not mean all contacts are right. Clay that shows as a separate patch on the other side of cloth does come first, while clay that only bulges through (still joined at the side) counts as an ordinary overlap; a rounded tip that stops short, a wide flat end that leaves only a thin slit, or cloth standing off the body all around will not appear first. Inspect the clay from all sides, and use the turnaround sheet's per-part color view to spot clay poking through.
 - **Broken parts stay unmeasured:** if a part has an open or broken surface, the page names it in red and skips measuring it until the surface is sealed.
